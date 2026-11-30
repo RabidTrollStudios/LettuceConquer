@@ -1,14 +1,111 @@
-# Python
+# Byte-compiled / optimized files
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
-venv/
+*$py.class
+
+# C extensions
+*.so
+*.pyd
+
+# Packaging and build output
 build/
 dist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+pip-wheel-metadata/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+*.spec
 
-# Tooling
+# Dependencies installed or downloaded locally
+deps/
+vendor/
+wheelhouse/
+site-packages/
+*.whl
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.env/
+env.bak/
+venv.bak/
+.python-version
+__pypackages__/
+.pdm-python
+.pdm-build/
+.pixi/
+
+# Environment files with secrets
+.env
+.env.*
+
+# Tests and coverage
 .pytest_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage.json
+lcov.info
+*.cover
+*.py,cover
+nosetests.xml
+.hypothesis/
+.cache/
+test-results/
+junit*.xml
+
+# Mutation testing
+.mutmut-cache
+mutants/
+
+# Profiling and benchmarks
+*.prof
+*.pstats
+.benchmarks/
+prof/
+
+# Type checkers and linters
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+cython_debug/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
 
 # Local output
 screenshots/
