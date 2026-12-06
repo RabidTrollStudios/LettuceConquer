@@ -1,0 +1,11 @@
+{
+  "name": "Boom",
+  "description": "Grow the economy first: eight Spuds with two on Lumber, a Root Cellar for the delivery bonus, then all three fighter buildings, and raid only with 12 fighters, regrouping below 5.",
+  "trees": {
+    "planner": "planner_boom",
+    "spud": "unit_worker",
+    "cabbage": "unit_fighter",
+    "pea": "unit_fighter",
+    "carrot": "unit_fighter"
+  }
+}

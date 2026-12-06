@@ -1,0 +1,11 @@
+{
+  "name": "Blitz",
+  "description": "Skip the Pea Trellis and the Scarecrow: plant a Cabbage Patch and a Carrot Bed at once, sprout fighters early, and raid with 5 fighters, regrouping below 2.",
+  "trees": {
+    "planner": "planner_blitz",
+    "spud": "unit_worker",
+    "cabbage": "unit_fighter",
+    "pea": "unit_fighter",
+    "carrot": "unit_fighter"
+  }
+}

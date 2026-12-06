@@ -96,3 +96,6 @@ BATTLE_LINGER = 30        # ticks a unit stays in battle mode after its last fig
 BUILDING_HP = {"greenhouse": 1500, "root_cellar": 400, "cabbage_patch": 400, "pea_trellis": 400,
                "carrot_bed": 400, "scarecrow": 300}
 SCARECROW = {"damage": 6, "range": 5, "cooldown": 10}   # the crow on its arm does the attacking
+
+# ---------------------------------------------------------------- matches
+MATCH_TICK_LIMIT = 12_000   # 20 game minutes; a match still undecided then goes to the higher score

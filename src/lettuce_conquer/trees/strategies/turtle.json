@@ -1,0 +1,11 @@
+{
+  "name": "Turtle",
+  "description": "Dig in: a Scarecrow first, a second once the fighter buildings are in, a mixed army kept at home, and a raid only with 14 fighters, regrouping below 8.",
+  "trees": {
+    "planner": "planner_turtle",
+    "spud": "unit_worker",
+    "cabbage": "unit_fighter",
+    "pea": "unit_fighter",
+    "carrot": "unit_fighter"
+  }
+}

@@ -113,7 +113,7 @@ def test_losing_the_greenhouse_knocks_a_team_out_and_decides_the_game():
     red_gh = next(b for b in world.buildings if b.team == 1 and b.kind == "greenhouse")
     red_units = [u for u in world.units if u.team == 1]
     red_gh.hp = 0
-    world._hits.append((red_gh, 0))
+    world._hits.append((red_gh, 0, 0))
     world._land_hits()
     assert not world.teams[1].alive and world.winner == 0
     assert not any(u.team == 1 for u in world.units) and not any(b.team == 1 for b in world.buildings)

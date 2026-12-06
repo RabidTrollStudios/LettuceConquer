@@ -23,7 +23,8 @@ lettuce-conquer-demo = "lettuce_conquer.demo:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-lettuce_conquer = ["assets/units/*.svg", "assets/buildings/*.svg", "assets/terrain/*.svg", "trees/*.json"]
+lettuce_conquer = ["assets/units/*.svg", "assets/buildings/*.svg", "assets/terrain/*.svg", "trees/*.json",
+                   "trees/strategies/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

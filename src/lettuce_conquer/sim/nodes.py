@@ -392,10 +392,9 @@ def dig(ctx, key):
     if world.tile_of(unit) != tile or not world.at_center(unit):
         return FAILURE
     if not channel.paid:
-        if ctx.team.stock["lumber"] < data.CHANNEL_COST:
+        if not world.spend(ctx.team, {"lumber": data.CHANNEL_COST}):
             ctx.bb.pop(key, None)
             return FAILURE
-        ctx.team.stock["lumber"] -= data.CHANNEL_COST
         channel.paid = True
     world.dig(channel)
     if channel.dug:
@@ -452,14 +451,13 @@ def _anchor(world, team, near):
 def order_building(ctx, kind, near):
     world, team = ctx.world, ctx.agent
     cost = data.BUILD_COST.get(kind)
-    if cost is None or any(team.stock[r] < n for r, n in cost.items()):
+    if cost is None or not world.can_pay(team, cost):
         return FAILURE
     anchor = _anchor(world, team, near)
     site = world.find_site(team, kind, anchor) if anchor is not None else None
     if site is None:
         return FAILURE
-    for r, n in cost.items():
-        team.stock[r] -= n
+    world.spend(team, cost)
     world.place_building(team, kind, *site)
     return SUCCESS
 
@@ -491,8 +489,13 @@ def sprout(ctx, kind):
 
 # ---------------------------------------------------------------- combat
 def _enemies(ctx, reach):
+    """Enemy units within `reach` tiles (diagonal steps count as one), in the world's unit order."""
     world, unit = ctx.world, ctx.agent
-    return [o for o in world.units if world.is_enemy(unit.team, o) and world.tiles_between(unit, o) <= reach]
+    tile = data.TILE
+    x, y = unit.x // tile, unit.y // tile
+    teams = world.teams
+    return [o for o in world.units if o.team != unit.team and teams[o.team].alive
+            and abs(o.x // tile - x) <= reach and abs(o.y // tile - y) <= reach]
 
 
 @node("condition", "unit", "True when an enemy unit is within `range` tiles.", range=Arg("int", data.SIGHT))

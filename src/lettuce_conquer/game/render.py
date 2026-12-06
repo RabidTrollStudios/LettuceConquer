@@ -365,8 +365,9 @@ UNIT_ICONS = ("spud", "cabbage", "pea", "carrot")
 BUILDING_ICONS = ("greenhouse", "root_cellar", "cabbage_patch", "pea_trellis", "carrot_bed", "scarecrow")
 SHORT_NAMES = {"scarecrow": "Scarecrow"}
 HEADER_H, GAP = 30, 8
-HELP = ("Arrows/WASD or right-drag: pan", "Wheel: zoom", "Space: pause", "[ ]: speed", "Click: inspect",
-        "Tab: next unit", "F11: full screen", "Esc: quit")
+HELP = ("Arrows/WASD or right-drag: pan", "Wheel: zoom", "Space: pause", "[ ]: speed", ", .: back/ahead 30s",
+        "Click: inspect", "Tab: next unit", "G: match report", "P: save match + report", "F11: full screen",
+        "Esc: quit")
 
 
 def _rows() -> int:
@@ -433,12 +434,19 @@ def draw_army_panel(screen, font, world: World, team, rect, row: int) -> None:
     pygame.draw.rect(panel, (*color[:3], 230), panel.get_rect(), 3, border_radius=10)
     pygame.draw.circle(panel, color, (18, 17), 8)
     pygame.draw.circle(panel, INK, (18, 17), 8, 2)
-    panel.blit(font.render(f"{team.color.capitalize()} army", True, INK), (32, 10))
+    strategy = world.strategies[team.id] if team.id < len(getattr(world, "strategies", ())) else ""
+    title = f"{team.color.capitalize()} army" + (f": {strategy}" if strategy and strategy != "Default" else "")
+    panel.blit(font.render(title, True, INK), (32, 10))
     if not team.alive:
         panel.blit(font.render("out: Greenhouse", True, UNVISITED), (14, HEADER_H + 8))
         panel.blit(font.render("destroyed", True, UNVISITED), (14, HEADER_H + 26))
         screen.blit(panel, rect)
         return
+    target = world.target(team.bb.get("target")) if team.bb.get("target") is not None else None
+    if target is not None and getattr(target, "team", None) is not None:  # the planner has a raid on
+        raid = f"raiding {world.teams[target.team].color.capitalize()}"
+        label = font.render(raid, True, pygame.Color(art.TEAM_COLORS[world.teams[target.team].color]))
+        panel.blit(label, (rect.width - label.get_width() - 12, 10))
     units = [u for u in world.units if u.team == team.id]
     growing = [b.sprout_kind for b in world.buildings if b.team == team.id and b.sprout_kind]
     mine = [b for b in world.buildings if b.team == team.id]
@@ -497,7 +505,9 @@ def _wrap(font, items, width: int) -> list:
     return lines + ([line] if line else [])
 
 
-def draw_hud(screen, font, world: World, speed: int, paused: bool) -> None:
+def draw_hud(screen, font, world: World, speed: int, paused: bool, outcome: tuple | None = None) -> None:
+    """The army panels, title line, controls and, once the match is decided, the result banner.
+    `outcome` is (winner, reason) from the match rules; without it, only a knockout shows a banner."""
     sw, sh = screen.get_size()
     rects, row = panel_layout(screen, world)
     for team in world.teams:
@@ -513,8 +523,10 @@ def draw_hud(screen, font, world: World, speed: int, paused: bool) -> None:
     _pill(screen, box)
     screen.blit(label, label.get_rect(center=box.center))
 
-    if world.winner is not None:
-        draw_banner(screen, world)
+    if outcome is None and world.winner is not None:
+        outcome = (world.winner, "knockout" if world.winner >= 0 else "mutual")
+    if outcome is not None:
+        draw_banner(screen, world, *outcome)
 
     # the controls, bottom centre, wrapped to fit between the bottom panels
     lines = _wrap(font, HELP, max(200, side_room - 24))
@@ -542,21 +554,37 @@ def inspector_area(screen, world: World) -> pygame.Rect:
     return pygame.Rect(left, 48, sw - 2 * left, sh - 48 - 100)
 
 
-def draw_banner(screen, world: World) -> None:
-    """The result, once the game is decided."""
-    if world.winner < 0:
-        text, color = "A draw! Every Greenhouse fell.", INK
+BANNER_REASONS = {
+    "knockout": "every other army is out",
+    "score": "highest score when time ran out",
+    "mutual": "the last Greenhouses fell together",
+    "tie": "equal scores when time ran out",
+}
+
+
+def draw_banner(screen, world: World, winner: int | None = None, reason: str = "knockout") -> None:
+    """The result, once the match is decided: who won (or a draw) and why, with a hint for the report."""
+    winner = world.winner if winner is None else winner
+    if winner < 0:
+        text, color = "A draw!", INK
     else:
-        team = world.teams[world.winner]
+        team = world.teams[winner]
         text, color = f"{team.color.capitalize()} wins!", pygame.Color(art.TEAM_COLORS[team.color])
     big = pygame.font.Font(None, 72)
+    small = pygame.font.Font(None, 26)
     label = big.render(text, True, color)
-    box = label.get_rect(center=(screen.get_width() // 2, screen.get_height() // 2)).inflate(60, 36)
+    why = small.render(BANNER_REASONS.get(reason, reason) + "   (G: match report)", True, INK)
+    box = label.get_rect(center=(screen.get_width() // 2, screen.get_height() // 2))
+    box.width = max(box.width, why.get_width())
+    box.height += why.get_height() + 8
+    box = box.inflate(60, 36)
+    box.center = (screen.get_width() // 2, screen.get_height() // 2)
     panel = pygame.Surface(box.size, pygame.SRCALPHA)
     panel.fill((246, 239, 217, 235))
     screen.blit(panel, box)
     pygame.draw.rect(screen, INK, box, 3, border_radius=10)
-    screen.blit(label, label.get_rect(center=box.center))
+    screen.blit(label, label.get_rect(midtop=(box.centerx, box.y + 18)))
+    screen.blit(why, why.get_rect(midbottom=(box.centerx, box.bottom - 16)))
 
 
 def _node_text(node: dict) -> str:
@@ -588,6 +616,10 @@ def draw_inspector(screen, font, small, world: World, agent) -> None:
     who = f"{agent.color} team planner" if is_team else f"{agent.kind} #{agent.id} ({world.teams[agent.team].color})"
     extra = {} if is_team else {"health": f"{agent.hp} / {UNIT_HP[agent.kind]}",
                                 "carrying": f"{agent.carry} {agent.carry_kind}" if agent.carry else "nothing"}
+    team_id = agent.id if is_team else agent.team
+    if team_id < len(getattr(world, "strategies", ())):  # which strategy (and exact trees) the army runs
+        planner = world.trees[world.army_trees[team_id]["planner"]]
+        extra["strategy"] = f"{world.strategies[team_id]} (planner: {planner.get('name', 'unnamed')})"
     rows = []  # (indent, dot color or None, text, text color)
     for depth, paths, text in tree_lines(tree["root"]):
         status = next((agent.trace[p] for p in paths if p in agent.trace), None)

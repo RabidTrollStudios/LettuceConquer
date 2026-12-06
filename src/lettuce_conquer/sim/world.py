@@ -15,8 +15,8 @@ from dataclasses import asdict, dataclass, field
 from math import isqrt
 
 from lettuce_conquer.buildings import BUILDINGS
+from lettuce_conquer.sim import armies as army_lib
 from lettuce_conquer.sim import bt, data, mapgen, pathfind
-from lettuce_conquer.sim import trees as tree_lib
 from lettuce_conquer.sim.rng import Rng, seed_state
 
 T = data.TILE
@@ -113,8 +113,28 @@ class Team:
     alive: bool = True                              # out once its Greenhouse is destroyed
 
 
+def new_tally() -> dict:
+    """What one army has done so far. Kept for reports only: never read by the rules or hashed."""
+    kinds = tuple(data.UNIT_SPEED)
+    return {
+        "delivered": {r: 0 for r in data.RESOURCES},   # resources handed in (after the Root Cellar bonus)
+        "spent": {r: 0 for r in data.RESOURCES},       # resources paid for buildings, channels and sprouts
+        "sprouted": {k: 0 for k in kinds},             # units grown
+        "lost": {k: 0 for k in kinds},                 # its own units that fell
+        "felled": {k: 0 for k in kinds},               # enemy units that fell to its hits
+        "built": {k: 0 for k in data.BUILD_WORK},      # buildings that finished growing
+        "wrecked": {k: 0 for k in data.BUILD_WORK},    # enemy buildings it destroyed
+        "ruined": {k: 0 for k in data.BUILD_WORK},     # its own buildings destroyed
+        "damage_dealt": 0,
+        "damage_taken": 0,
+    }
+
+
 class World:
-    def __init__(self, seed: int = 1, teams: int = 2, demo_army: bool = True, trees: dict | None = None):
+    def __init__(self, seed: int = 1, teams: int = 2, demo_army: bool = True, trees: dict | None = None,
+                 armies: list | None = None):
+        """A new game. `armies` gives each army a strategy (a built-in name, a file path, a strategy dict
+        or a Strategy); armies without one play the default trees. `trees` overrides kinds for everyone."""
         if teams not in mapgen.TEAM_QUADRANTS:
             raise ValueError("2 to 4 teams")
         layout = mapgen.generate(seed)
@@ -122,8 +142,24 @@ class World:
         self.rng = Rng(seed_state(seed ^ 0x5EED))  # its own stream, separate from map generation
         self.width, self.height, self.tiles = layout.width, layout.height, layout.tiles
         self.fields = layout.fields  # tilled plots as (x, y, w, h); their tiles are also marked in `tiles`
-        self.tree_names = dict(data.DEFAULT_TREES, **(trees or {}))
-        self.trees = {name: tree_lib.load(name) for name in sorted(set(self.tree_names.values()))}
+        self.trees: dict[str, dict] = {}      # tree key -> tree, for every tree any army runs
+        self.army_trees: list[dict] = []     # per army: kind -> tree key
+        self.strategies: list[str] = []      # per army: the strategy's name (display only)
+        for i in range(teams):
+            spec = armies[i] if armies and i < len(armies) and armies[i] is not None else None
+            strategy = army_lib.load(spec) if spec is not None else army_lib.Strategy("Default")
+            if trees:
+                strategy = army_lib.Strategy(strategy.name, {**strategy.trees, **trees}, strategy.description)
+            keys = {}
+            for kind, (key, tree) in strategy.resolved().items():
+                self.trees[key] = tree
+                keys[kind] = key
+            self.army_trees.append(keys)
+            self.strategies.append(strategy.name)
+        self.tally = [new_tally() for _ in range(teams)]
+        self.events: list[tuple] = []   # (tick, what, team, detail) for reports; never read by the rules
+        self.deaths: list[tuple] = []   # (tick, team, kind, tile x, tile y, armies that felled it); reports only
+        self.sprouts: list[tuple] = []  # (tick, team, kind); reports only
         self._next_id = 1
         self.things: list[Thing] = []
         for f in layout.features:
@@ -138,7 +174,7 @@ class World:
         self.units: list[Unit] = []
         for i, q in enumerate(mapgen.TEAM_QUADRANTS[teams]):
             base = layout.bases[q]
-            team = Team(i, data.TEAM_COLORS[i], q, tuple(base["spawn"]), self.tree_names["planner"],
+            team = Team(i, data.TEAM_COLORS[i], q, tuple(base["spawn"]), self.army_trees[i]["planner"],
                         rng_state=seed_state(seed ^ 0x7EA4))
             self.teams.append(team)
             work = data.BUILD_WORK["greenhouse"] * data.PACE
@@ -161,6 +197,12 @@ class World:
     def occupant(self, tile: tuple[int, int], ignore: Unit | None = None) -> Unit | None:
         """The unit standing on (or stepping into) `tile`, other than `ignore`."""
         tile = tuple(tile)
+        index = self.__dict__.get("_occupancy")
+        if index is not None:  # trees are running: nobody moves, so the tile index built for them holds
+            for u in index.get(tile, ()):
+                if u is not ignore:
+                    return u
+            return None
         for u in self.units:
             if u is not ignore and (self.tile_of(u) == tile or (u.reserved is not None and tuple(u.reserved) == tile)):
                 return u
@@ -291,7 +333,23 @@ class World:
         for _ in range(cellars):
             amount = amount * data.ROOT_CELLAR_BONUS // 100
         team.stock[kind] += amount
+        self.tally[team.id]["delivered"][kind] += amount
         return amount
+
+    def can_pay(self, team: Team, cost: dict) -> bool:
+        return all(team.stock[r] >= n for r, n in cost.items())
+
+    def spend(self, team: Team, cost: dict) -> bool:
+        """Pay `cost` ({resource: amount}) from the team's stock, or pay nothing and return False."""
+        if not self.can_pay(team, cost):
+            return False
+        for r, n in cost.items():
+            team.stock[r] -= n
+            self.tally[team.id]["spent"][r] += n
+        return True
+
+    def log(self, what: str, team: int, detail: str = "") -> None:
+        self.events.append((self.tick, what, team, detail))
 
     # ------------------------------------------------------------ building
     def find_site(self, team: Team, kind: str, anchor: tuple[int, int]) -> tuple[int, int] | None:
@@ -339,11 +397,14 @@ class World:
         self.blocked |= {(x + i, y + j) for i in range(size) for j in range(size)}
         return b
 
-    @staticmethod
-    def tend(b: Building) -> None:
+    def tend(self, b: Building) -> None:
         """One Spud-tick of tending (faster on fertile ground): Planted -> Sprout at half way -> Grown."""
+        was = b.state
         b.progress = min(b.work, b.progress + data.PACE * (100 + b.fertile) // 100)
         b.state = "grown" if b.progress >= b.work else ("sprout" if b.progress * 2 >= b.work else "planted")
+        if b.state == "grown" and was != "grown" and 0 <= b.team < len(self.tally):
+            self.tally[b.team]["built"][b.kind] += 1
+            self.log("built", b.team, b.kind)
 
     # ------------------------------------------------------------ irrigation
     def inlet_tile(self, b: Building) -> tuple[int, int] | None:
@@ -423,7 +484,7 @@ class World:
         if (b.state != "grown" or b.sprout_kind or data.SPROUTS.get(b.kind) != kind
                 or team.stock["compost"] < cost["compost"] or self.connected_can(b) is None):
             return False
-        team.stock["compost"] -= cost["compost"]
+        self.spend(team, {"compost": cost["compost"]})
         b.sprout_kind, b.sprout_left, b.water_owed, b.state = kind, data.SPROUT_TICKS[kind] * data.PACE, cost["water"], "sprouting"
         return True
 
@@ -446,6 +507,9 @@ class World:
                 team = self.teams[b.team]
                 tile = self.nearest_walkable(*self.inlet_tile(b), team, need_free=True)
                 self._spawn(team, b.sprout_kind, *tile)
+                self.tally[team.id]["sprouted"][b.sprout_kind] += 1
+                self.sprouts.append((self.tick, team.id, b.sprout_kind))
+                self.tally[team.id]["spent"]["water"] += data.UNIT_COST[b.sprout_kind]["water"]
                 b.sprout_kind, b.state = "", "grown"
 
     def _update_water_stock(self) -> None:
@@ -506,7 +570,7 @@ class World:
                 or self.tiles_between(unit, target) > stats["range"] or self.tick < unit.next_attack):
             return False
         unit.next_attack = self.tick + stats["cooldown"]
-        self._hits.append((target, self.damage(unit.kind, stats["damage"], target)))
+        self._hits.append((target, self.damage(unit.kind, stats["damage"], target), unit.team))
         unit.battle_until = self.tick + data.BATTLE_LINGER
         if isinstance(target, Unit):
             unit.shot = [target.x, target.y, self.tick]
@@ -526,20 +590,33 @@ class World:
             if foes:
                 foe = min(foes, key=lambda f: f[:2])[3]
                 b.next_attack = self.tick + stats["cooldown"]
-                self._hits.append((foe, stats["damage"]))
+                self._hits.append((foe, stats["damage"], b.team))
 
     def _land_hits(self) -> None:
         """Every hit made this tick lands together; whatever drops to 0 falls at once."""
-        for target, amount in self._hits:
+        hitters: dict[int, set] = {}   # target id -> armies that hit it this tick (for the tally only)
+        for target, amount, *by in self._hits:
             target.hp -= amount
             if isinstance(target, Unit):
                 target.battle_until = self.tick + data.BATTLE_LINGER
+            if by and 0 <= target.team < len(self.tally):
+                self.tally[by[0]]["damage_dealt"] += amount
+                self.tally[target.team]["damage_taken"] += amount
+                hitters.setdefault(target.id, set()).add(by[0])
         self._hits.clear()
         fallen = [u for u in self.units if u.hp <= 0]
         wrecked = [b for b in self.buildings if b.hp <= 0]
         for u in fallen:
+            by = tuple(sorted(hitters.get(u.id, ())))
+            for t in by:
+                self.tally[t]["felled"][u.kind] += 1
+            self.deaths.append((self.tick, u.team, u.kind, *self.tile_of(u), by))
             self._fall(u)
         for b in wrecked:
+            for t in sorted(hitters.get(b.id, ())):
+                self.tally[t]["wrecked"][b.kind] += 1
+            self.tally[b.team]["ruined"][b.kind] += 1
+            self.log("ruined", b.team, b.kind)
             self._wreck(b)
         for b in wrecked:
             if b.kind == "greenhouse" and self.teams[b.team].alive:
@@ -552,6 +629,7 @@ class World:
     def _fall(self, u: Unit) -> None:
         """A unit falls and leaves a Compost pile on its tile."""
         self.units.remove(u)
+        self.tally[u.team]["lost"][u.kind] += 1
         x, y = self.tile_of(u)
         amount = data.YIELDS[f"remains_{u.kind}"][1]
         self.things.append(Thing(self._new_id(), f"remains_{u.kind}", x, y, amount=amount, max_amount=amount))
@@ -565,17 +643,33 @@ class World:
     def _eliminate(self, team: Team) -> None:
         """A team whose Greenhouse is gone is out: its units fall and its buildings go with it."""
         team.alive = False
+        self.log("out", team.id)
         for u in [u for u in self.units if u.team == team.id]:
             self._fall(u)
         for b in [b for b in self.buildings if b.team == team.id]:
             self._wreck(b)
 
+    def _occupancy_index(self) -> dict:
+        """tile -> units standing on or stepping into it, in the same order `occupant` scans them."""
+        index: dict[tuple, list] = {}
+        for u in self.units:
+            index.setdefault(self.tile_of(u), []).append(u)
+            if u.reserved is not None:
+                index.setdefault(tuple(u.reserved), []).append(u)
+        return index
+
     def _battle_modes(self) -> None:
         """Fighters with an enemy in sight are in battle mode (hitting or being hit also counts)."""
+        spots = [(u.team, u.x // T, u.y // T) for u in self.units if self.teams[u.team].alive]
+        sight = data.SIGHT
         for u in self.units:
-            if u.kind in data.ATTACK and any(self.is_enemy(u.team, o) and self.tiles_between(u, o) <= data.SIGHT
-                                             for o in self.units):
-                u.battle_until = self.tick + data.BATTLE_LINGER
+            if u.kind not in data.ATTACK:
+                continue
+            x, y = u.x // T, u.y // T
+            for team, ox, oy in spots:
+                if team != u.team and abs(ox - x) <= sight and abs(oy - y) <= sight:
+                    u.battle_until = self.tick + data.BATTLE_LINGER
+                    break
 
     def in_battle(self, u: Unit) -> bool:
         return self.tick < u.battle_until
@@ -585,15 +679,19 @@ class World:
         for thing in self.things:
             if thing.regrow_at >= 0 and self.tick >= thing.regrow_at:
                 thing.amount, thing.state, thing.regrow_at = thing.max_amount, "full", -1
-        for team in self.teams:
-            if team.alive:
-                bt.run(self.trees[team.tree], bt.Context(self, team, team, "team"))
-        for unit in list(self.units):
-            unit.prev_x, unit.prev_y = unit.x, unit.y
-            unit.move_requested = False
-            bt.run(self.trees[unit.tree], bt.Context(self, unit, self.team_of(unit), "unit"))
-            if not unit.move_requested:
-                unit.path.clear()
+        self._occupancy = self._occupancy_index()  # valid while trees run: they never move a unit
+        try:
+            for team in self.teams:
+                if team.alive:
+                    bt.run(self.trees[team.tree], bt.Context(self, team, team, "team"))
+            for unit in list(self.units):
+                unit.prev_x, unit.prev_y = unit.x, unit.y
+                unit.move_requested = False
+                bt.run(self.trees[unit.tree], bt.Context(self, unit, self.team_of(unit), "unit"))
+                if not unit.move_requested:
+                    unit.path.clear()
+        finally:
+            self._occupancy = None
         self._scarecrows()
         self._land_hits()
         self._grow_sprouts()
@@ -668,7 +766,7 @@ class World:
 
     def _spawn(self, team: Team, kind: str, tx: int, ty: int) -> Unit:
         x, y = self.center(tx, ty)
-        unit = Unit(self._new_id(), team.id, kind, x, y, x, y, self.tree_names[kind], bb={"home": [tx, ty]},
+        unit = Unit(self._new_id(), team.id, kind, x, y, x, y, self.army_trees[team.id][kind], bb={"home": [tx, ty]},
                     hp=data.UNIT_HP[kind])
         self.units.append(unit)
         return unit

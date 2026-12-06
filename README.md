@@ -20,26 +20,36 @@ this project in its own virtual environment.
 .venv/Scripts/python -m lettuce_conquer
 ```
 
-Behavior trees drive every army; you watch and inspect. Each demo army starts with three Spuds and
-three fighters. The team planner hands the Spuds jobs, plants a Cabbage Patch, Pea Trellis and Carrot
+Behavior trees drive every army; you watch and inspect. Every game is a match between strategies
+(see [Matches, tournaments and reports](#matches-tournaments-and-reports)): give each army one with
+`--army` in seat order, for example
+`python -m lettuce_conquer --teams 2 --army blitz --army turtle`. Each demo army starts with three Spuds and
+three fighters. With the default strategy (Balanced), The team planner hands the Spuds jobs, plants a Cabbage Patch, Pea Trellis and Carrot
 Bed, plans irrigation channels to everything that sprouts, and sprouts more Spuds and fighters as
 Compost and Water allow, and plants a Scarecrow. Spuds gather, tend new buildings until they grow,
 dig channels and carry water to the Watering Cans. Fighters guard home and fight any enemy in sight;
 once a team has 7 fighters it raids the nearest enemy Greenhouse, and calls the raid off when fewer
-than 3 are left. A team whose Greenhouse falls is out; the last team standing wins.
+than 3 are left. A team whose Greenhouse falls is out; the last team standing wins. A match still
+undecided after 20 minutes goes to the highest score.
 
-The armies are mirrored and run the same trees, so 2 or 4 armies usually fight to a standstill or a
-draw. Three armies aren't symmetric (one sits between the other two), so `--teams 3` produces a
-winner (seed 1: Red, at tick 3,904, about 6½ minutes of game time; use `]` to speed up). Options: `--seed N` (map), `--teams 2|3|4`,
+Armies on the same strategy are mirrors of each other, so they fight to a standstill and tie on score.
+Three armies aren't symmetric (one sits between the other two), so the seat matters there:
+tournaments play every seating to cancel that out. Options: `--seed N` (map), `--teams 2|3|4`,
+`--army STRATEGY` (once per army), `--limit TICKS` (the match length), `--match FILE` (open a saved
+match), `--save FILE` (save the match when you quit), `--report [PAGE]` (start with the report open),
 `--one-worker` (start with one Spud per army, the real rule, instead of the demo army),
-`--ticks N` (fast-forward), `--zoom Z`.
+`--ticks N` (jump to a tick), `--zoom Z`.
 
 - Arrow keys / WASD, or right-drag: pan
 - Mouse wheel: zoom
 - Click a unit: show its behavior tree, colored by what ran this tick, and its blackboard
 - Click a Greenhouse, or an army's panel: show that team's planner tree
 - `Tab`: jump to the next unit
-- `Space`: pause; `[` / `]`: slower / faster
+- `Space`: pause; `[` / `]`: slower / faster (up to x16)
+- `,` / `.`: jump 30 seconds back / ahead (the match replays exactly; jumping back starts from the
+  nearest saved moment)
+- `G`: the match report; `←` / `→`, `1`-`5` or a click on a tab change its page; `Esc` closes it
+- `P`: save the match so far and every report page to `screenshots/`
 - `F11`: switch between full screen and a window
 - `Esc`: quit
 
@@ -66,7 +76,14 @@ Headless frame: `.venv/Scripts/python -m lettuce_conquer --ticks 200 --screensho
   - `data.py`: tunable numbers (speeds, carry size, resource amounts, regrowth, the Root Cellar bonus,
     building and unit costs, tending and sprouting times, channel cost).
   - `bt.py`, `nodes.py`, `trees.py`: behavior trees (below).
-- `lettuce_conquer/game/`: the pygame window that draws the world and the tree inspector.
+  - `armies.py`: strategies, the trees each army runs.
+  - `match.py`: matches (setting up, playing to the end, deciding the winner), match files and replays.
+  - `scoring.py`, `stats.py`: scores, and a recorder that samples every army over a match (reports only).
+  - `tournament.py`, `series.py`: tournaments and series between strategies.
+- `lettuce_conquer/game/`: the pygame window that draws the world, the army panels and the tree
+  inspector (`render.py`), the match report (`report.py`, `charts.py`) and the tournament and series
+  reports (`tournament_report.py`).
+- `lettuce_conquer/match.py` and `lettuce_conquer/tournament.py`: the command-line tools below.
 
 ## Behavior trees
 
@@ -113,8 +130,97 @@ Node library, by area:
 | Team planner | `choose_rally`, `assign_spud_jobs`, `order_building`, `order_channel`, `sprout`, `choose_enemy_greenhouse` |
 
 The default trees are `unit_worker` (Spuds), `unit_fighter` (fighters) and `planner_battle` (the
-team planner). `planner_grow` (builds an army but never raids), `unit_follow_rally`, `unit_gather`,
+team planner). `planner_blitz`, `planner_boom` and `planner_turtle` are the other built-in strategies'
+planners. `planner_grow` (builds an army but never raids), `unit_follow_rally`, `unit_gather`,
 `planner_rally` and `unit_wander` are simpler examples.
+
+## Matches, tournaments and reports
+
+### Strategies
+
+A strategy says which tree each army's planner and each of its unit kinds runs. Built-in strategies:
+
+| Strategy | Plan |
+|---|---|
+| `default` (Balanced) | One of each fighter building and a Scarecrow; raid with 7 fighters |
+| `blitz` | No Pea Trellis or Scarecrow; fighters early; raid with 5, regroup below 2 |
+| `boom` | Eight Spuds (two on Lumber) and a Root Cellar first; raid with 12, regroup below 5 |
+| `turtle` | Scarecrows first; a mixed army kept home; raid only with 14, regroup below 8 |
+
+A strategy file is plain JSON. Each tree is a built-in tree's name or a whole tree written inline;
+kinds it leaves out play the default trees:
+
+```json
+{"name": "Mine", "description": "...",
+ "trees": {"planner": "planner_blitz", "cabbage": "unit_fighter", "spud": {"name": "...", "scope": "unit", "root": {}}}}
+```
+
+`python -m lettuce_conquer.match export blitz --out mine.json` writes a built-in strategy with every
+tree written out, ready to edit, and `python -m lettuce_conquer.match check mine.json` checks a file:
+every tree valid and in the right scope (a team tree for the planner, unit trees for units), plus
+warnings for actions a kind can't do (only Spuds tend and dig; only fighters attack).
+
+### Matches
+
+A match always ends. An army that loses its Greenhouse is out and the last army standing wins (a
+draw if the last Greenhouses fall together). A match still undecided at its tick limit (12,000 ticks,
+20 minutes, unless set) goes to the highest **score**: what the army's living units, its buildings
+(a growing building counts for the share it has grown) and its Compost, Lumber and Stone cost. Water
+isn't counted, as it stays in the shared Watering Cans. Equal top scores are a draw.
+
+```bash
+python -m lettuce_conquer.match play --army blitz --army turtle --seed 3 --save out/m.json --report out/r.png
+python -m lettuce_conquer.match verify out/m.json      # replay it and check it ends exactly the same
+python -m lettuce_conquer.match show out/m.json
+python -m lettuce_conquer.match compare out/a.json out/b.json
+python -m lettuce_conquer.match report out/m.json --out out/r.png [--page 1-5]
+python -m lettuce_conquer.match series blitz turtle --seeds 1-3 --report out/s.png --csv out/s.csv
+python -m lettuce_conquer.match summarize out/matches   # averages over a folder of saved matches
+python -m lettuce_conquer.match strategies
+```
+
+`play` also takes `--teams`, `--limit`, `--csv` (every army's samples over the match) and `--verify`.
+A match file holds the seed, the armies, the tick limit and every strategy with its trees written out
+in full, so it replays the same even after the built-in trees change, plus the result and the final
+state hash. Trees are identified by a fingerprint of their content, so the same tree hashes the same
+whether it was named or written inline.
+
+### Tournaments
+
+```bash
+python -m lettuce_conquer.tournament default blitz boom turtle --seeds 1-3 --report out/t.png
+python -m lettuce_conquer.tournament blitz turtle mine.json --armies 3 --seeds 1-2 --resume out/cup.json
+python -m lettuce_conquer.tournament --from out/cup.json --report out/t.png
+```
+
+Every group of strategies plays in **every seating** on every seed, so each strategy sits in each
+corner equally often and no strategy gains from its seat. A strategy never plays itself. The table
+gives played, won, drawn and lost, points (3 a win, 1 a draw), win rate, knockouts, the average share
+of the score, the average time to win and an Elo-style rating, then wins by seat (how much the corners
+are worth) and, for two armies, head-to-head records. The **table hash** is the same every time the
+same tournament is run. `--resume FILE` keeps results as matches finish and carries on after an
+interruption; `--save-matches DIR` saves every match file; `--csv`, `--standings-csv` and `--json`
+export; `--from FILE` reprints (and redraws) a finished tournament without replaying it.
+
+A **series** (`match series`) plays the same way but records every game, and its report draws each
+strategy's average score, fighting strength and income with a band from its lowest game to its
+highest.
+
+### Reports
+
+The match report (press `G` in the game, or `--report` on the command line) has five pages:
+
+- **Overview:** the result, a table per army, key moments (first blood, raids, destroyed buildings,
+  knockouts, changes of the lead, the biggest fight), and charts of score, fighting strength, income,
+  resources delivered, and units sprouted and lost.
+- **Economy:** each army's stock over time, buildings grown, spending per minute, and delivered
+  against spent.
+- **Army:** units alive by kind over time, who felled whose units, and damage dealt and taken.
+- **Battlefield:** the map from above with every fallen unit marked where it fell.
+- **Timeline:** milestones per army, then raids, buildings, sprouts and losses along the match.
+
+Everything in a report comes from what the match recorded. Recording never changes how a match plays:
+the tallies, events and samples are kept out of the state hash.
 
 ## Combat
 
