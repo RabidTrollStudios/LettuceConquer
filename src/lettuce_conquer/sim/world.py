@@ -48,6 +48,7 @@ class Unit:
     next_attack: int = 0                           # tick it can hit again
     battle_until: int = -1                         # in battle mode (and drawn so) until this tick
     shot: list | None = None                       # last hit: [target x, target y, tick] (for drawing)
+    worked: int = -1                               # last tick it harvested, tended or dug (drawing only)
 
 
 @dataclass
@@ -69,6 +70,7 @@ class Building:
     water_owed: int = 0      # water still to draw for it
     hp: int = 0
     next_attack: int = 0     # Scarecrows: tick the crow can strike again
+    inlet: list | None = None  # the edge tile its irrigation channel ends on (chosen when the channel is planned)
 
 
 @dataclass
@@ -111,6 +113,12 @@ class Team:
     bt_state: dict = field(default_factory=dict)
     trace: dict = field(default_factory=dict)
     alive: bool = True                              # out once its Greenhouse is destroyed
+
+
+def _box_distance(tile, o) -> int:
+    """Steps (diagonals count as one) from a tile to the nearest tile of o's base."""
+    x, y = tile
+    return max(abs(x - min(max(x, o.x), o.x + o.w - 1)), abs(y - min(max(y, o.y), o.y + o.h - 1)))
 
 
 def new_tally() -> dict:
@@ -163,8 +171,12 @@ class World:
         self._next_id = 1
         self.things: list[Thing] = []
         for f in layout.features:
-            amount = data.CAN_CAPACITY if f.kind == "watering_can" else data.YIELDS.get(f.kind, ("", 0))[1]
-            self.things.append(Thing(self._new_id(), f.kind, f.x, f.y, f.w, f.h, amount=amount, max_amount=amount))
+            full = data.CAN_CAPACITY if f.kind == "watering_can" else data.YIELDS.get(f.kind, ("", 0))[1]
+            amount = data.CAN_START if f.kind == "watering_can" else full  # cans start part full: fetch water early
+            thing = Thing(self._new_id(), f.kind, f.x, f.y, f.w, f.h, amount=amount, max_amount=full)
+            if f.kind == "watering_can":
+                self._set_level(thing)
+            self.things.append(thing)
         self.channels: dict[tuple[int, int], Channel] = {}
         self.winner: int | None = None   # once decided: the last team standing, or -1 for a draw
         self._hits: list = []            # hits made this tick, landing together at the end of it
@@ -308,7 +320,7 @@ class World:
             thing.state = "full" if thing.amount == thing.max_amount else ("half" if thing.amount else "stump")
             if thing.amount == 0:
                 thing.regrow_at = self.tick + data.TREE_REGROW_TICKS
-        elif thing.amount == 0 and thing.kind != "watering_can":  # heaps, rocks and piles are used up for good
+        elif thing.amount == 0 and thing.kind not in data.REFILLS:  # rocks and fallen-unit piles are used up for good
             self.things.remove(thing)
             self.blocked -= {(thing.x + i, thing.y + j) for i in range(thing.w) for j in range(thing.h)}
         elif not thing.kind.startswith("remains"):  # fallen-unit piles have one look
@@ -355,7 +367,7 @@ class World:
     def find_site(self, team: Team, kind: str, anchor: tuple[int, int]) -> tuple[int, int] | None:
         """The first good top-left tile for a new `kind` near `anchor`, searching outward in the team's
         mirrored order (so mirrored teams build in mirrored spots)."""
-        size = BUILDINGS[kind].footprint
+        w, h = BUILDINGS[kind].base
         sx, sy = self.flips(team)
         ax, ay = self.local(team, *anchor)
         for r in range(1, data.BUILD_SITE_RANGE + 1):
@@ -363,24 +375,25 @@ class World:
             ring += [(dx, r) for dx in range(r - 1, -r - 1, -1)] + [(-r, dy) for dy in range(r - 1, -r, -1)]
             for dx, dy in ring:
                 lx, ly = ax + dx, ay + dy
-                x = lx if sx > 0 else self.width - lx - size
-                y = ly if sy > 0 else self.height - ly - size
-                if self._site_ok(team, kind, x, y, size):
+                x = lx if sx > 0 else self.width - lx - w
+                y = ly if sy > 0 else self.height - ly - h
+                if self._site_ok(team, kind, x, y, w, h):
                     return x, y
         return None
 
-    def _site_ok(self, team: Team, kind: str, x: int, y: int, size: int) -> bool:
-        reserved = set(self.channels) | {self.inlet_tile(b) for b in self.buildings if b.kind in data.SPROUTS}
-        tiles = [(x + i, y + j) for i in range(size) for j in range(size)]
-        for tx, ty in tiles:
-            if not self.walkable(tx, ty) or self.tiles[ty][tx] not in (mapgen.GRASS, mapgen.FIELD) or (tx, ty) in reserved \
-                    or self.occupant((tx, ty)) is not None:
+    def _reserved_tiles(self, skip: Building | None = None) -> set:
+        """Tiles nothing may be built on: channels and the inlets buildings already have."""
+        inlets = {tuple(b.inlet) for b in self.buildings if b.inlet is not None and b is not skip}
+        return set(self.channels) | inlets
+
+    def _site_ok(self, team: Team, kind: str, x: int, y: int, w: int, h: int) -> bool:
+        reserved = self._reserved_tiles()
+        for tx, ty in [(x + i, y + j) for i in range(w) for j in range(h)]:
+            if (not self.walkable(tx, ty) or self.tiles[ty][tx] not in (mapgen.GRASS, mapgen.FIELD)
+                    or (tx, ty) in reserved or self.occupant((tx, ty)) is not None):
                 return False
-        probe = Building(0, team.id, kind, x, y, size, size)
-        if any(not self.walkable(*t) for t in self.ring(probe)):  # keep a walkway all round
-            return False
-        inlet = self.inlet_tile(probe)
-        return inlet is None or (self.walkable(*inlet) and inlet not in reserved)
+        probe = Building(0, team.id, kind, x, y, w, h)
+        return all(self.walkable(*t) for t in self.ring(probe))  # a walkway all round (and room for an inlet)
 
     def fertility(self, x: int, y: int, w: int, h: int) -> int:
         """How much faster (percent) a building with this footprint would grow and sprout: the full
@@ -389,12 +402,12 @@ class World:
         return data.FERTILE_BONUS * fields // (w * h)
 
     def place_building(self, team: Team, kind: str, x: int, y: int) -> Building:
-        size = BUILDINGS[kind].footprint
-        b = Building(self._new_id(), team.id, kind, x, y, size, size, state="planted",
-                     work=data.BUILD_WORK[kind] * data.PACE, fertile=self.fertility(x, y, size, size),
+        w, h = BUILDINGS[kind].base
+        b = Building(self._new_id(), team.id, kind, x, y, w, h, state="planted",
+                     work=data.BUILD_WORK[kind] * data.PACE, fertile=self.fertility(x, y, w, h),
                      hp=data.BUILDING_HP[kind])
         self.buildings.append(b)
-        self.blocked |= {(x + i, y + j) for i in range(size) for j in range(size)}
+        self.blocked |= {(x + i, y + j) for i in range(w) for j in range(h)}
         return b
 
     def tend(self, b: Building) -> None:
@@ -408,11 +421,30 @@ class World:
 
     # ------------------------------------------------------------ irrigation
     def inlet_tile(self, b: Building) -> tuple[int, int] | None:
-        """Where a channel must end to water `b`: in front of its corner facing the middle of the map."""
+        """Where b's channel ends: chosen when its channel is planned (None before that)."""
+        return tuple(b.inlet) if b.inlet is not None else None
+
+    @staticmethod
+    def inlet_candidates(b) -> list[tuple[int, int]]:
+        """Every tile beside an edge of b's base (not its corners): where an inlet can go. A 3x2 Greenhouse
+        has 8 (3 in front, 3 behind, 2 on each side); a 2x1 bed has 6."""
         if b.kind not in data.SPROUTS:
-            return None
-        sx, sy = self.flips(self.teams[b.team])
-        return (b.x if sx > 0 else b.x + b.w - 1), (b.y + b.h if sy > 0 else b.y - 1)
+            return []
+        front = [(b.x + i, b.y + b.h) for i in range(b.w)]
+        back = [(b.x + i, b.y - 1) for i in range(b.w)]
+        left = [(b.x - 1, b.y + j) for j in range(b.h)]
+        right = [(b.x + b.w, b.y + j) for j in range(b.h)]
+        return front + back + left + right
+
+    @staticmethod
+    def inlet_side(b, tile) -> str:
+        """Which edge of b's base an inlet tile is on: 'front', 'back', 'left' or 'right'."""
+        x, y = tile
+        if y == b.y + b.h:
+            return "front"
+        if y == b.y - 1:
+            return "back"
+        return "left" if x == b.x - 1 else "right"
 
     def outlet_tile(self, can: Thing) -> tuple[int, int]:
         """Where a Watering Can pours: in front of its spout, on the side facing the middle of the map."""
@@ -420,24 +452,47 @@ class World:
         return (can.x + can.w - 1 if sx > 0 else can.x), (can.y + can.h if sy > 0 else can.y - 1)
 
     def plan_channel(self, team: Team, b: Building) -> bool:
-        """Plan an unbroken channel from the nearest Watering Can to b's inlet (dug later by Spuds)."""
-        inlet = self.inlet_tile(b)
-        if inlet is None or not self.walkable(*inlet):
+        """Plan an unbroken channel (dug later by Spuds) from the nearest Watering Can to whichever free edge
+        tile of b it reaches first; that tile becomes b's inlet."""
+        reserved = {tuple(o.inlet) for o in self.buildings if o.inlet is not None and o is not b}
+        goals = {t for t in self.inlet_candidates(b) if self.walkable(*t) and t not in reserved}
+        if not goals:
             return False
         cans = [t for t in self.things if t.kind == "watering_can" and self.walkable(*self.outlet_tile(t))]
-        cans.sort(key=lambda c: (pathfind._octile(self.outlet_tile(c), inlet), self.local_corner(team, c)))
-        reserved = {self.inlet_tile(o) for o in self.buildings if o.kind in data.SPROUTS and o is not b}
-        ok = lambda x, y: self.walkable(x, y) and (x, y) not in reserved
+        cans.sort(key=lambda c: (_box_distance(self.outlet_tile(c), b), self.local_corner(team, c)))
+        ok = lambda x, y: self.walkable(x, y) and (x, y) not in reserved  # noqa: E731
         for can in cans:
-            route = pathfind.find_path(self.outlet_tile(can), inlet, ok, self.steps_for(team, ORTHOGONAL))
+            route = self._channel_route(team, self.outlet_tile(can), goals, ok)
             if route is not None:
                 for tile in route:
                     if tile not in self.channels:
                         self.channels[tile] = Channel(tile[0], tile[1], team.id, self._channel_order)
                         self._channel_order += 1
-                b.can = can.id
+                b.can, b.inlet = can.id, list(route[-1])
                 return True
         return False
+
+    def _channel_route(self, team: Team, start: tuple, goals: set, ok) -> list | None:
+        """The shortest straight-step route from `start` to the first of `goals` it reaches, exploring in the
+        team's mirrored order (so mirrored armies dig mirrored channels)."""
+        if start in goals:
+            return [start]
+        parent, queue = {start: None}, deque([start])
+        steps = self.steps_for(team, ORTHOGONAL)
+        while queue:
+            x, y = queue.popleft()
+            for dx, dy in steps:
+                nxt = (x + dx, y + dy)
+                if nxt in parent or not ok(*nxt):
+                    continue
+                parent[nxt] = (x, y)
+                if nxt in goals:
+                    route = [nxt]
+                    while parent[route[-1]] is not None:
+                        route.append(parent[route[-1]])
+                    return route[::-1]
+                queue.append(nxt)
+        return None
 
     def dig(self, channel: Channel) -> None:
         channel.progress += 1
@@ -676,9 +731,13 @@ class World:
 
     # ------------------------------------------------------------ update
     def step(self) -> None:
+        heaps_grow = self.tick % data.COMPOST_REGROW_TICKS == 0
         for thing in self.things:
             if thing.regrow_at >= 0 and self.tick >= thing.regrow_at:
                 thing.amount, thing.state, thing.regrow_at = thing.max_amount, "full", -1
+            elif heaps_grow and thing.kind == "compost_heap" and thing.amount < thing.max_amount:
+                thing.amount += 1  # Compost Heaps slowly refill, so an army can always rebuild
+                self._set_level(thing)
         self._occupancy = self._occupancy_index()  # valid while trees run: they never move a unit
         try:
             for team in self.teams:
@@ -783,7 +842,7 @@ class World:
             "buildings": [plain(b) for b in self.buildings],
             "things": [plain(t) for t in self.things],
             "channels": [plain(c) for c in sorted(self.channels.values(), key=lambda c: c.order)],
-            "units": [plain(u, ("trace", "move_requested")) for u in self.units],
+            "units": [plain(u, ("trace", "move_requested", "worked")) for u in self.units],
         }
 
     def state_hash(self) -> str:

@@ -78,6 +78,9 @@ PACE = 100
 CHANNEL_COST = 5     # Lumber per channel tile, paid when digging starts
 CHANNEL_WORK = 30    # Spud-ticks to dig one tile
 CAN_CAPACITY = 500   # Water a Watering Can holds
+CAN_START = CAN_CAPACITY // 4   # what it holds when the match starts, so armies must fetch water early
+COMPOST_REGROW_TICKS = 20       # every this many ticks, each Compost Heap that isn't full gains 1 Compost
+REFILLS = ("watering_can", "compost_heap")   # map features that stay when emptied (and fill up again)
 ENDLESS = ("lake",)  # sources that never run out
 
 # ---------------------------------------------------------------- combat

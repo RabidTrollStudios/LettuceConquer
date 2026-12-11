@@ -13,9 +13,11 @@ from lettuce_conquer.sim.rng import Rng, seed_state
 
 GRASS, FIELD = "g", "f"
 
-# Every base has the same layout, in top-left-quadrant tiles: (x, y, w, h).
-GREENHOUSE = (2, 2, 3, 3)
-BASE_FEATURES = (("compost_heap", 7, 2, 2, 2), ("watering_can", 2, 7, 2, 2))
+# Every base has the same layout, in top-left-quadrant tiles: (x, y, w, h) of each base (the ground a
+# building stands on; its drawing rises above and behind that).
+GREENHOUSE = (2, 3, 3, 2)
+BASE_FEATURES = (("compost_heap", 7, 3, 2, 1), ("watering_can", 2, 8, 2, 1))
+OPEN_HEAPS = 2  # more Compost Heaps out in the open, per quarter
 SPAWN = (5, 5)
 DEMO_SPAWNS = ((6, 5), (5, 6), (6, 6), (7, 5), (5, 7))
 BASE_ZONE = 10  # random features stay out of the corner square this many tiles wide
@@ -97,10 +99,11 @@ def _quadrant(rng: Rng, size: int):
     for _ in range(30):  # one lake, away from the base
         if place("lake", rng.randint(BASE_ZONE, size - 4), rng.randint(BASE_ZONE, size - 3), 3, 2):
             break
-    for _ in range(30):  # a second compost heap out in the open
-        x, y = rng.randint(0, size - 2), rng.randint(0, size - 2)
-        if not in_base(x, y) and place("compost_heap", x, y, 2, 2):
-            break
+    for _ in range(OPEN_HEAPS):  # more Compost Heaps out in the open
+        for _ in range(30):
+            x, y = rng.randint(0, size - 2), rng.randint(0, size - 1)
+            if not in_base(x, y) and place("compost_heap", x, y, 2, 1):
+                break
     def grow(pick_kind, count):
         """An organic clump: start on a free tile, then keep adding beside a random member."""
         for _ in range(30):

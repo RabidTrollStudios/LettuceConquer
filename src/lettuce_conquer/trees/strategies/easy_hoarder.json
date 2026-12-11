@@ -1,0 +1,326 @@
+{
+ "name": "Hoarder",
+ "description": "Eight Spuds and two Root Cellars for a big stockpile, but no fighter buildings; never raids.",
+ "trees": {
+  "planner": {
+   "name": "Hoarder",
+   "scope": "team",
+   "description": "Eight Spuds and two Root Cellars for a big stockpile, but no fighter buildings; never raids.",
+   "root": {
+    "type": "sequence",
+    "children": [
+     {
+      "type": "action",
+      "name": "assign_spud_jobs",
+      "args": {
+       "compost": 2,
+       "lumber": 2,
+       "stone": 2,
+       "water": 1,
+       "order": "compost,lumber,water,stone"
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "sequence",
+       "label": "plant Root Cellar 2",
+       "children": [
+        {
+         "type": "condition",
+         "name": "building_count_below",
+         "args": {
+          "kind": "root_cellar",
+          "count": 2
+         }
+        },
+        {
+         "type": "action",
+         "name": "order_building",
+         "args": {
+          "kind": "root_cellar",
+          "near": "home"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "greenhouse"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "cooldown",
+       "ticks": 20,
+       "child": {
+        "type": "selector",
+        "label": "sprout something",
+        "children": [
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "spud",
+             "count": 8
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "spud"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "action",
+      "name": "choose_rally",
+      "args": {
+       "key": "rally",
+       "mode": "home"
+      }
+     }
+    ]
+   }
+  },
+  "spud": "unit_worker",
+  "cabbage": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 6 tiles; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 6
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  },
+  "pea": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 6 tiles; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 6
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  },
+  "carrot": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 6 tiles; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 6
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  }
+ }
+}

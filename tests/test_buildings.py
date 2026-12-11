@@ -6,7 +6,7 @@ import pygame
 import pytest
 
 from lettuce_conquer import art
-from lettuce_conquer.buildings import BUILDINGS, CATALOG, FRAMES, INLET_ART, INLET_FRAME
+from lettuce_conquer.buildings import BUILDINGS, CATALOG, FRAMES, INLET_ART, INLET_FRAMES
 from lettuce_conquer.demo import BUILDING_STATES
 from lettuce_conquer.demo import main as demo_main
 from lettuce_conquer.units import UNITS
@@ -32,7 +32,7 @@ def test_every_svg_belongs_to_a_catalog_state():
 def test_inlet_art_is_safe_and_inside_its_frame(stem):
     text = (BUILDING_DIR / f"{stem}.svg").read_text(encoding="utf-8")
     assert "<style" not in text and "<text" not in text and art.TEAM_KEY_COLOR not in text
-    x, y, w, h = INLET_FRAME
+    x, y, w, h = INLET_FRAMES[stem]
     assert f'viewBox="{x} {y} {w} {h}"' in text
     surf = _load(text)
     rects = pygame.mask.from_surface(surf).get_bounding_rects()
@@ -44,7 +44,7 @@ def test_inlet_art_is_safe_and_inside_its_frame(stem):
 def test_svg_is_nanosvg_safe_and_framed(key, state):
     text = _svg(key, state)
     assert "<style" not in text and not re.search(r"\sclass=", text) and "<text" not in text
-    x, y, w, h = FRAMES[BUILDINGS[key].footprint]
+    x, y, w, h = FRAMES[BUILDINGS[key].frame]
     assert f'viewBox="{x} {y} {w} {h}"' in text
 
 
@@ -78,11 +78,17 @@ def test_sprouting_buildings_name_real_units():
 
 def test_inlet_art_and_can_puddle_are_centred_on_their_channel_column():
     import re as _re
-    for stem in INLET_ART:  # the gate or sign is centred on its anchor (the middle of the inlet tile's edge)
+    for stem in ("inlet_gate", "inlet_sign"):  # centred on the anchor (the middle of the inlet tile's edge)
         surf = _load((BUILDING_DIR / f"{stem}.svg").read_text(encoding="utf-8"))
         rects = pygame.mask.from_surface(surf).get_bounding_rects()
         box = rects[0].unionall(rects[1:])
-        assert abs(box.centerx - -INLET_FRAME[0]) <= 3, (stem, box)
+        assert abs(box.centerx - -INLET_FRAMES[stem][0]) <= 3, (stem, box)
+    side = _load((BUILDING_DIR / "inlet_gate_side.svg").read_text(encoding="utf-8"))
+    rects = pygame.mask.from_surface(side).get_bounding_rects()
+    box = rects[0].unionall(rects[1:])
+    fx, fy, _, _ = INLET_FRAMES["inlet_gate_side"]
+    assert box.right <= -fx + 2  # a side gate stands outside the edge, over the channel's end
+    assert box.top + fy < -120 < box.bottom + fy - 60  # and spans the channel 60 up the edge
     for level in ("full", "half", "low"):  # the puddle sits over the middle of the outlet column (60 right of centre)
         text = _svg("watering_can", level)
         shift = int(_re.search(r'translate\((-?\d+),0\)', text).group(1))
@@ -124,5 +130,14 @@ def test_flipped_building_is_a_mirror_on_the_same_ground_point():
 def test_blit_inlet_puts_the_anchor_on_target(stem):
     dest = pygame.Surface((300, 300), pygame.SRCALPHA)
     drawn = art.blit_inlet(dest, stem, (150, 200), 1.0)
-    x, y, _, _ = INLET_FRAME
+    x, y, _, _ = INLET_FRAMES[stem]
     assert drawn.topleft == (150 + x, 200 + y)
+
+
+def test_buildings_stand_on_bases_smaller_than_their_drawings():
+    assert BUILDINGS["greenhouse"].base == (3, 2)
+    for key in ("cabbage_patch", "pea_trellis", "carrot_bed", "root_cellar", "compost_heap", "watering_can"):
+        assert BUILDINGS[key].base == (2, 1), key
+    assert BUILDINGS["scarecrow"].base == (1, 1)
+    for b in CATALOG:  # the drawing is never narrower than the base
+        assert b.base[0] <= b.frame

@@ -159,10 +159,15 @@ def copy_team_key(ctx, team_key, key, spread):
                if max(abs(dx), abs(dy)) == r]
     rank = [u.id for u in ctx.world.units if u.team == ctx.agent.team].index(ctx.agent.id)
     start = rank % len(offsets)
+    channels = ctx.world.channels
     for i in range(len(offsets)):
         dx, dy = offsets[(start + i) % len(offsets)]
-        if ctx.world.free(spot[0] + dx, spot[1] + dy, ctx.agent):
-            ctx.bb[key] = [spot[0] + dx, spot[1] + dy]
+        x, y = spot[0] + dx, spot[1] + dy
+        ditch = channels.get((x, y))
+        if ditch is not None and not ditch.dug:
+            continue  # don't stand guard where a channel still has to be dug
+        if ctx.world.free(x, y, ctx.agent):
+            ctx.bb[key] = [x, y]
             return SUCCESS
     return FAILURE
 
@@ -210,6 +215,7 @@ def harvest(ctx, key):
         return FAILURE
     if unit.carry >= data.CARRY_CAPACITY:
         return SUCCESS
+    unit.worked = world.tick
     due = ctx.state.get(ctx.path)
     if due is None:
         ctx.state[ctx.path] = world.tick + data.GATHER_TICKS
@@ -273,12 +279,19 @@ def choose_rally(ctx, key, mode):
     return SUCCESS
 
 
-@node("action", "team", "Give the team's Spuds jobs, in id order: the first `compost` gather Compost, the next "
-      "`lumber` Lumber, the next `stone` Stone, the next `water` fetch Water for the Watering Cans; any extra "
-      "Spuds go round the list again. Sets each Spud's `job`.",
-      compost=Arg("int", 1), lumber=Arg("int", 1), stone=Arg("int", 1), water=Arg("int", 0))
-def assign_spud_jobs(ctx, compost, lumber, stone, water):
-    jobs = ["compost"] * compost + ["lumber"] * lumber + ["stone"] * stone + ["water"] * water
+@node("action", "team", "Give the team's Spuds jobs, in id order: up to `compost` gather Compost, `lumber` Lumber, "
+      "`stone` Stone and `water` fetch Water for the Watering Cans. Jobs are handed out one of each in `order` "
+      "(a comma list), then a second of each that wants more, and so on; any extra Spuds go round the list "
+      "again. Sets each Spud's `job`.",
+      compost=Arg("int", 1), lumber=Arg("int", 1), stone=Arg("int", 1), water=Arg("int", 0),
+      order=Arg("str", "compost,lumber,stone,water"))
+def assign_spud_jobs(ctx, compost, lumber, stone, water, order):
+    wanted = {"compost": compost, "lumber": lumber, "stone": stone, "water": water}
+    kinds = [k.strip() for k in order.split(",") if k.strip()]
+    if sorted(set(kinds)) != sorted(kinds) or any(k not in wanted for k in kinds):
+        return FAILURE  # each job named at most once, and only these four
+    kinds += [k for k in wanted if k not in kinds]
+    jobs = [k for r in range(max(wanted.values(), default=0)) for k in kinds if wanted[k] > r]
     if not jobs:
         return FAILURE
     spuds = [u for u in ctx.world.units if u.team == ctx.agent.id and u.kind == "spud"]
@@ -354,6 +367,7 @@ def tend(ctx, key):
     if not _beside(ctx, b):
         return FAILURE
     world.tend(b)
+    ctx.agent.worked = world.tick
     return SUCCESS if b.state == "grown" else RUNNING
 
 
@@ -397,6 +411,7 @@ def dig(ctx, key):
             return FAILURE
         channel.paid = True
     world.dig(channel)
+    unit.worked = world.tick
     if channel.dug:
         ctx.bb.pop(key, None)
         return SUCCESS

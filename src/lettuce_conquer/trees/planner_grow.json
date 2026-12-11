@@ -5,7 +5,7 @@
   "root": {
     "type": "sequence",
     "children": [
-      {"type": "action", "name": "assign_spud_jobs", "args": {"compost": 1, "lumber": 1, "stone": 1, "water": 1}},
+      {"type": "action", "name": "assign_spud_jobs", "args": {"compost": 1, "lumber": 1, "stone": 1, "water": 1, "order": "compost,lumber,water,stone"}},
       {"type": "succeeder", "child": {"type": "sequence", "label": "plant a Cabbage Patch", "children": [
         {"type": "condition", "name": "building_count_below", "args": {"kind": "cabbage_patch", "count": 1}},
         {"type": "action", "name": "order_building", "args": {"kind": "cabbage_patch", "near": "home"}}

@@ -1,7 +1,7 @@
 {
   "name": "Spud at work",
   "scope": "unit",
-  "description": "Pour any water I carry into a can; deliver a full load; tend a building that is growing; dig the next channel tile; fetch water if that's my job and a can needs it; gather for my job; deliver whatever I carry; otherwise wait.",
+  "description": "Pour any water I carry into a can; deliver a full load; tend a building that is growing; dig the next channel tile; fetch water if that's my job and a can needs it; gather for my job (a water carrier with no can to fill gathers Lumber); deliver whatever I carry; otherwise wait.",
   "root": {
     "type": "selector",
     "children": [
@@ -62,6 +62,17 @@
           {"type": "condition", "name": "has_key", "args": {"key": "job"}},
           {"type": "inverter", "child": {"type": "condition", "name": "key_equals", "args": {"key": "job", "value": "water"}}},
           {"type": "action", "name": "find_nearest_resource", "args": {"resource_key": "job", "key": "target"}},
+          {"type": "action", "name": "move_next_to", "args": {"key": "target"}},
+          {"type": "action", "name": "harvest", "args": {"key": "target"}}
+        ]
+      },
+      {
+        "type": "sequence",
+        "label": "no can to fill yet: gather Lumber",
+        "children": [
+          {"type": "condition", "name": "key_equals", "args": {"key": "job", "value": "water"}},
+          {"type": "inverter", "child": {"type": "condition", "name": "carrying", "args": {"resource": "water"}}},
+          {"type": "action", "name": "find_nearest_resource", "args": {"resource": "lumber", "key": "target"}},
           {"type": "action", "name": "move_next_to", "args": {"key": "target"}},
           {"type": "action", "name": "harvest", "args": {"key": "target"}}
         ]

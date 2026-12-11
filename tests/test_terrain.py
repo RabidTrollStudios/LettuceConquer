@@ -95,9 +95,7 @@ def test_field_plots_are_repeatable_safe_and_framed(size):
 
 def test_inlets_belong_to_water_using_buildings():
     for b in CATALOG:
-        assert (b.inlet_tile is not None) == bool(b.sprouts)
-        if b.inlet_tile:
-            assert b.inlet_tile == (0, b.footprint)  # directly in front of the left-hand column
+        assert b.needs_water == bool(b.sprouts)
 
 
 def test_piece_for_joins_every_combination_of_sides():

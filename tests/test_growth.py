@@ -55,33 +55,58 @@ def test_order_building_pays_and_plants_on_grass_near_home():
     assert team.stock["lumber"] == 40 and team.stock["stone"] == 60
     b = world.buildings[-1]
     assert (b.kind, b.state, b.team) == ("cabbage_patch", "planted", 0)
-    tiles = [(b.x + i, b.y + j) for i in range(2) for j in range(2)]
+    assert (b.w, b.h) == (2, 1)  # a bed stands on a 2x1 base; its drawing rises behind it
+    tiles = [(b.x + i, b.y + j) for i in range(b.w) for j in range(b.h)]
     assert all(world.tiles[y][x] in (mapgen.GRASS, mapgen.FIELD) for x, y in tiles)
     assert all(t in world.blocked for t in tiles)
     assert all(world.walkable(*t) for t in world.ring(b))  # a walkway all round
-    assert world.walkable(*world.inlet_tile(b))
+    assert world.inlet_tile(b) is None  # no inlet until its channel is planned
+    assert len(world.inlet_candidates(b)) == 6
+
+
+def test_the_greenhouse_has_ten_possible_inlets_on_every_edge():
+    world = World(seed=5, teams=2, trees=NO_PLANS)
+    gh = greenhouse(world)
+    assert (gh.w, gh.h) == (3, 2)
+    spots = world.inlet_candidates(gh)
+    sides = [world.inlet_side(gh, t) for t in spots]
+    assert len(spots) == 10 and sorted(sides) == ["back"] * 3 + ["front"] * 3 + ["left"] * 2 + ["right"] * 2
+    corners = {(gh.x - 1, gh.y - 1), (gh.x + gh.w, gh.y - 1), (gh.x - 1, gh.y + gh.h), (gh.x + gh.w, gh.y + gh.h)}
+    assert not corners & set(spots)  # never a corner: a channel has to meet an edge
 
 
 @pytest.mark.parametrize("teams", [2, 4])
-def test_inlets_and_spouts_face_the_middle_of_the_map(teams):
+def test_planned_inlets_and_channels_are_mirrors(teams):
     world = World(seed=5, teams=teams, trees=NO_PLANS)
-    mid = world.width / 2
     for team in world.teams:
-        gh = greenhouse(world, team.id)
-        ix, iy = world.inlet_tile(gh)
+        run_node(world, "order_channel", team=team.id, kind="greenhouse")
+    blue = greenhouse(world, 0)
+    assert blue.inlet is not None and tuple(blue.inlet) in world.inlet_candidates(blue)
+
+    def mirrored(team, x, y):
         sx, sy = world.flips(team)
-        assert iy == (gh.y + gh.h if sy > 0 else gh.y - 1)  # in front of the building, toward the middle
-        assert abs(iy + 0.5 - mid) < abs(gh.y + gh.h / 2 - mid)
-        assert ix == (gh.x if sx > 0 else gh.x + gh.w - 1)
+        return (x if sx > 0 else world.width - 1 - x), (y if sy > 0 else world.height - 1 - y)
+
+    blue_route = {t for t, c in world.channels.items() if c.team == 0}
+    for team in world.teams[1:]:
+        assert mirrored(team, *greenhouse(world, team.id).inlet) == tuple(blue.inlet)
+        route = {mirrored(team, *t) for t, c in world.channels.items() if c.team == team.id}
+        assert route == blue_route
         can = can_of(world, team.id)
         ox, oy = world.outlet_tile(can)
-        assert abs(oy + 0.5 - mid) < abs(can.y + can.h / 2 - mid)
-    # every team's inlet is the mirror of blue's
-    blue = world.inlet_tile(greenhouse(world, 0))
-    for team in world.teams[1:]:
-        sx, sy = world.flips(team)
-        x, y = world.inlet_tile(greenhouse(world, team.id))
-        assert (x if sx > 0 else world.width - 1 - x, y if sy > 0 else world.height - 1 - y) == blue
+        assert abs(oy + 0.5 - world.height / 2) < abs(can.y + can.h / 2 - world.height / 2)  # spouts face the middle
+
+
+def test_a_channel_comes_in_from_the_side_when_that_edge_is_nearest():
+    world = World(seed=3, teams=2, trees=NO_PLANS)
+    team = world.teams[0]
+    can = can_of(world)
+    ox, oy = world.outlet_tile(can)
+    x, y = ox + 2, oy  # a bed to the right of the outlet, level with it: its left edge is nearest
+    world.blocked -= {(x + i, y) for i in range(2)}
+    b = world.place_building(team, "cabbage_patch", x, y)
+    assert world.plan_channel(team, b)
+    assert world.inlet_side(b, b.inlet) == "left"
 
 
 def test_planned_channel_connects_the_can_once_dug():
@@ -92,6 +117,7 @@ def test_planned_channel_connects_the_can_once_dug():
     can = can_of(world)
     out = world.outlet_tile(can)
     assert world.inlet_tile(gh) in route and out not in route and gh.can == can.id
+    assert world.inlet_tile(gh) in world.inlet_candidates(gh)
     assert any(abs(x - out[0]) + abs(y - out[1]) == 1 for x, y in route)  # it joins the can's ready-made outlet
     route.add(out)
     assert world.connected_can(gh) is None  # planned isn't dug
@@ -99,7 +125,7 @@ def test_planned_channel_connects_the_can_once_dug():
     assert world.connected_can(gh) is can
     assert route <= world.wet_channels()
     world.step()
-    assert world.teams[0].stock["water"] == can.amount == data.CAN_CAPACITY
+    assert world.teams[0].stock["water"] == can.amount == data.CAN_START  # cans start a quarter full
 
 
 def test_spuds_dig_channels_paying_lumber():
@@ -131,7 +157,7 @@ def test_sprouting_pays_compost_draws_water_and_pops_out_a_unit():
         world.step()
     assert sum(1 for u in world.units if u.team == 0 and u.kind == "spud") == spuds + 1
     assert gh.state == "grown" and not gh.sprout_kind
-    assert can.amount == data.CAN_CAPACITY - data.UNIT_COST["spud"]["water"]
+    assert can.amount == data.CAN_START - data.UNIT_COST["spud"]["water"]
 
 
 def test_sprouting_pauses_while_the_can_is_dry():
@@ -180,9 +206,9 @@ def test_default_trees_grow_an_army_from_scratch():
     start = {k: sum(1 for u in world.units if u.team == 0 and u.kind == k) for k in data.UNIT_SPEED}
     for _ in range(3000):
         world.step()
-    now = {k: sum(1 for u in world.units if u.team == 0 and u.kind == k) for k in data.UNIT_SPEED}
+    sprouted = world.tally[0]["sprouted"]   # counted, since early fights may already have felled some
     kinds = {b.kind for b in world.buildings if b.team == 0 and b.state in ("grown", "sprouting")}
-    assert now["spud"] > start["spud"] and now["cabbage"] > start["cabbage"]
+    assert sprouted["spud"] >= 1 and sprouted["cabbage"] >= 1 and start["spud"] == 3
     assert {"greenhouse", "cabbage_patch"} <= kinds
 
 
@@ -232,12 +258,12 @@ def test_buildings_can_be_planted_on_fields():
     world = World(seed=3, teams=2, trees=NO_PLANS)
     team = world.teams[0]
     spots = [(x, y) for fx, fy, fw, fh in world.fields for x in range(fx, fx + fw - 1) for y in range(fy, fy + fh - 1)
-             if world._site_ok(team, "cabbage_patch", x, y, 2)]
+             if world._site_ok(team, "cabbage_patch", x, y, 2, 1)]
     assert spots  # field ground is buildable (some spots are ruled out by the walkway or map edge)
     x, y = spots[0]
     assert world.find_site(team, "cabbage_patch", (x, y)) is not None
     b = world.place_building(team, "cabbage_patch", x, y)
-    assert b.fertile == world.fertility(x, y, 2, 2) > 0
+    assert b.fertile == world.fertility(x, y, 2, 1) > 0
 
 
 def test_fertile_buildings_grow_faster():
@@ -269,7 +295,7 @@ def test_fertile_buildings_sprout_faster_with_the_same_water():
         world.step()
         ticks += 1
     assert ticks == -(-data.SPROUT_TICKS["spud"] * 100 // (100 + data.FERTILE_BONUS))
-    assert can.amount == data.CAN_CAPACITY - data.UNIT_COST["spud"]["water"]
+    assert can.amount == data.CAN_START - data.UNIT_COST["spud"]["water"]
 
 
 def test_building_fertile_condition():

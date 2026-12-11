@@ -38,10 +38,10 @@ tournaments play every seating to cancel that out. Options: `--seed N` (map), `-
 `--army STRATEGY` (once per army), `--limit TICKS` (the match length), `--match FILE` (open a saved
 match), `--save FILE` (save the match when you quit), `--report [PAGE]` (start with the report open),
 `--one-worker` (start with one Spud per army, the real rule, instead of the demo army),
-`--ticks N` (jump to a tick), `--zoom Z`.
+`--ticks N` (jump to a tick), `--zoom Z` (start closer in than the whole map).
 
 - Arrow keys / WASD, or right-drag: pan
-- Mouse wheel: zoom
+- Mouse wheel: zoom (all the way out shows the whole map between the army panels)
 - Click a unit: show its behavior tree, colored by what ran this tick, and its blackboard
 - Click a Greenhouse, or an army's panel: show that team's planner tree
 - `Tab`: jump to the next unit
@@ -54,6 +54,14 @@ match), `--save FILE` (save the match when you quit), `--report [PAGE]` (start w
 - `Esc`: quit
 
 The game opens full screen at the desktop's resolution; `--windowed` starts it in a resizable window.
+It opens zoomed all the way out: the whole map fits between the left and right army panels, each tile
+a whole number of pixels. That fit is recomputed when the window changes size or `F11` switches mode.
+
+Units move as they work and fight (drawing only; the simulation never sees it): Sir Cabbage swings his
+sword arm through each blow, a working Spud swings his pickaxe, a Pea Shooter dips forward just before
+it fires and kicks back as it does, and a Carrot Lancer draws back and thrusts. Swinging parts are
+marked in the unit SVGs as `<g id="swing" data-pivot="x y">` and turn about that point
+(`art.split_parts`, `render.unit_pose`).
 
 Each army has a tall see-through panel in the corner of the screen matching its base's corner of the
 map, one row per item with its art: how many of each unit it has (with "+1" for one still sprouting),
@@ -206,6 +214,45 @@ A **series** (`match series`) plays the same way but records every game, and its
 strategy's average score, fighting strength and income with a band from its lowest game to its
 highest.
 
+### Benchmark ladder
+
+Sixteen benchmark strategies in four tiers of four, Easy, Medium, Hard and Impossible, give a student's
+strategy opponents of known strength. They live beside the other strategies as
+`trees/strategies/<tier>_<name>.json` and are made only of behavior trees: no extra resources, no
+knowledge the trees couldn't have, the same rules as everyone.
+
+```bash
+python -m lettuce_conquer.benchmark --list
+python -m lettuce_conquer.benchmark --seeds 1-3 --resume out/ladder.json
+python -m lettuce_conquer.benchmark --against mine.json --seeds 1-3
+```
+
+The ladder plays every strategy of each tier against every strategy of the tier below, in both seats
+on every seed, several matches at once (`--jobs`, default one per processor), and exits with 0 only if
+each strategy beats each one below it (more wins than losses). `--tiers hard,impossible` climbs part of
+it. `--against FILE` plays one strategy against all sixteen and reports the highest tier it beats.
+
+| Tier | Strategies |
+|---|---|
+| Easy | Snoozer (never plants anything), Pea Patch (three Pea Shooters kept home), Hoarder (Spuds and Root Cellars only), Rusher (raids with 5) |
+| Medium | Balanced (one of each, raids with 7), Waves (bigger squads, raids with 9), Hammer (Sir Cabbages and Carrot Lancers only), Hawk (fighters see 9 tiles) |
+| Hard | Eco (a Root Cellar first, seven Spuds, raids with 10), Eco Guard (a Scarecrow first), Eco Strike (raids with 7), Mixed Bag (a second Pea Trellis) |
+| Impossible | Overrun (attacks from the first second and keeps sending), Vanguard (holds the middle, raids with 3), Forward (holds the middle, raids with 8), Lancer Stream (every fighter charges alone) |
+
+Measured on seeds 1-3, 288 games, results hash `202c5f2e769658a3`; every strategy beat every
+strategy in the tier below:
+
+| Step | Won-drawn-lost | Win rate | Closest pairing |
+|---|---|---|---|
+| Medium against Easy | 92-0-4 | 95% | 4-2 (Balanced and Hawk against Rusher) |
+| Hard against Medium | 86-0-10 | 89% | 4-2 (six pairings) |
+| Impossible against Hard | 90-0-6 | 93% | 4-2 (three pairings) |
+
+What made a strategy strong was measured, not designed: armies that attack at once with their starting
+fighters, or that hold the middle of the map, beat every slower plan here, which is why they are the
+Impossible tier. On a mirrored map both seats usually give the same result, so the seeds (different
+maps) are what spread the numbers.
+
 ### Reports
 
 The match report (press `G` in the game, or `--report` on the command line) has five pages:
@@ -253,8 +300,10 @@ placeholders in `sim/data.py`.
 ## Economy
 
 - Spuds carry up to 10 of one resource and gather 1 every half second.
-- Compost Heaps (400) and Rocks (200 Stone) shrink through their Full, Half and Low looks and are then
-  gone for good. Trees (50 Lumber) turn into stumps and regrow after a minute.
+- Compost Heaps (400) shrink through their Full, Half and Low looks and grow back one Compost every 2
+  seconds, even after they run empty. Each quarter of the map has three: one beside the base and two out
+  in the open. Rocks (200 Stone) shrink the same way and are then gone for good. Trees (50 Lumber) turn
+  into stumps and regrow after a minute.
 - Spuds deliver to their team's nearest grown Greenhouse or Root Cellar. Each grown Root Cellar adds
   10% to every delivery, compounding (one: x1.1, two: x1.21).
 - Water can't be delivered: a team's Water is what its connected Watering Cans hold (see below).
@@ -273,17 +322,23 @@ placeholders in `sim/data.py`.
   inlet. Spuds dig it tile by tile, from the can outward, paying 5 Lumber per tile. Each can's first
   tile, where its puddle is, comes already dug and free, and belongs to nobody. Units walk across
   channels. Dug channels joined to a can holding water are drawn wet.
-- **Water:** Watering Cans are neutral and hold 500 Water; any team can connect to any can. A Spud
+- **Water:** Watering Cans are neutral and hold 500 Water, and start the match a quarter full; any team
+  can connect to any can. A Spud
   whose job is water fills up at a lake (lakes never run dry) and pours it into a connected can that
   isn't full.
 - **Sprouting:** `sprout` picks an idle, grown building that makes the unit and is watered. It pays the
   Compost at once and draws the Water from the connected can a little each tick; sprouting pauses while
   the can is dry. The new unit appears beside the inlet.
-- **Inlets face the middle of the map.** The armies' bases are mirrored, so building and can art is
-  mirrored too, and the sluice gate sits on the side facing the middle. In bases in the bottom half that
-  is the back, so the gate is drawn just behind the building's drawing and the channel runs on to meet it
-  (and a can's channel runs under the can to its puddle). Gates are centred on their channel. Every tie is broken in the team's own mirrored view, so mirrored armies
-  make mirrored choices; a test checks every unit, building and channel against its twin.
+- **Inlets can be on any side.** Any tile along a building's front, back, left or right edge (corners
+  aside) can take the inlet: ten places round a Greenhouse, six round a bed. When the channel is planned,
+  the inlet goes on whichever free edge tile the shortest channel from the can reaches first, and that
+  fixes it. Gates on the front and back are seen face on; side gates are seen side on (`inlet_gate_side`,
+  mirrored for the right edge). A back gate is drawn just behind the building's drawing and the channel
+  runs on to meet it. Every tie is broken in the team's own mirrored view, so mirrored armies make
+  mirrored choices; a test checks every unit, building and channel against its twin.
+- **Job order:** `assign_spud_jobs` hands out jobs one round at a time in the order its `order` argument
+  gives (the built-in planners use Compost, Lumber, Water, Stone), so three Spuds already include a water
+  carrier. A water carrier with no can to fill gathers Lumber meanwhile.
 
 | Building | Lumber | Stone | Tending |
 |---|---|---|---|
@@ -363,29 +418,34 @@ Building art lives in `src/lettuce_conquer/assets/buildings/` as `<building>_<st
 The catalog (footprints, states, which unit each building sprouts) is in
 `src/lettuce_conquer/buildings.py`.
 
-| Building | Footprint | Notes |
-|---|---|---|
-| Greenhouse | 3x3 | HQ; sprouts Spuds |
-| Root Cellar | 2x2 | Unit upgrades; +10% resource collection per cellar, compounding |
-| Cabbage Patch | 2x2 | Sprouts Sir Cabbage |
-| Pea Trellis | 2x2 | Sprouts Pea Shooters |
-| Carrot Bed | 2x2 | Sprouts Carrot Lancers |
-| Scarecrow Watchtower | 1x1 | Defense |
-| Compost Heap | 2x2 | Neutral resource: Compost |
-| Watering Can | 2x2 | Neutral resource: Water |
+| Building | Base (tiles) | Drawn in frame | Notes |
+|---|---|---|---|
+| Greenhouse | 3x2 | 3 | HQ; sprouts Spuds |
+| Root Cellar | 2x1 | 2 | +10% resource collection per cellar, compounding |
+| Cabbage Patch | 2x1 | 2 | Sprouts Sir Cabbage |
+| Pea Trellis | 2x1 | 2 | Sprouts Pea Shooters |
+| Carrot Bed | 2x1 | 2 | Sprouts Carrot Lancers |
+| Scarecrow Watchtower | 1x1 | 1 | Defense |
+| Compost Heap | 2x1 | 2 | Neutral resource: Compost |
+| Watering Can | 2x1 | 2 | Neutral resource: Water |
+
+A building stands on its **base**: the tiles it blocks, which units walk round. Its drawing is bigger and
+rises over the tiles behind the base, the way a building seen from the front would. Every owned building
+and Watering Can stands on a pad of packed earth, so channels end against a firm edge.
 
 Team-owned buildings have the states `planted`, `sprout`, `grown`, `wilted` (damaged), and
 `sprouting` (a unit popping out) if they sprout units. While planted and sprouting up, the team
 pennant climbs its pole to show construction progress. Resources have `full`, `half` and `low`
 frames.
 
-Art is drawn at 120 px per grid tile, the same scale as the units. Buildings of one footprint
-share a frame (see `FRAMES` in `buildings.py`) with the building's ground point at `(0, 0)`.
+Art is drawn at 120 px per grid tile, the same scale as the units. Buildings of one frame size
+share a frame (see `FRAMES` in `buildings.py`) with the building's ground point, the front middle of its
+base, at `(0, 0)`.
 
 Buildings that sprout units need water. Each has a wooden sluice-gate **inlet**, drawn as a
-separate overlay (`inlet_gate`, or `inlet_sign` before the building has grown) on whichever side the
-inlet faces; an irrigation channel waters the building when it ends on the inlet tile
-(`World.inlet_tile`).
+separate overlay (`inlet_gate` front or back, `inlet_gate_side` on a side, or `inlet_sign` before the
+building has grown); an irrigation channel waters the building when it ends on the inlet tile
+(`World.inlet_tile`, chosen when the channel is planned).
 
 ### Terrain
 

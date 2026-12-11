@@ -62,8 +62,8 @@ def test_trees_turn_to_stumps_and_regrow():
     assert tree.state == "full" and tree.amount == tree.max_amount
 
 
-def test_compost_heaps_shrink_through_their_frames_then_vanish():
-    world = World(seed=2)
+def test_compost_heaps_shrink_through_their_frames_then_grow_back():
+    world = World(seed=2, trees={"planner": "planner_rally", "spud": "unit_wander"})
     heap = first(world, "compost_heap")
     full = heap.max_amount
     world.take(heap, full // 3)
@@ -74,7 +74,19 @@ def test_compost_heaps_shrink_through_their_frames_then_vanish():
     assert heap.state == "low"
     tile = (heap.x, heap.y)
     world.take(heap, full)
-    assert heap not in world.things and world.walkable(*tile)
+    assert heap in world.things and heap.amount == 0 and not world.walkable(*tile)  # emptied, not gone
+    for _ in range(data.COMPOST_REGROW_TICKS * 10):
+        world.step()
+    assert heap.amount == 10  # one Compost every COMPOST_REGROW_TICKS
+
+
+def test_every_quarter_has_three_compost_heaps_and_cans_start_a_quarter_full():
+    world = World(seed=4, teams=4)
+    heaps = [t for t in world.things if t.kind == "compost_heap"]
+    assert len(heaps) == 12 and all((h.w, h.h) == (2, 1) for h in heaps)
+    cans = [t for t in world.things if t.kind == "watering_can"]
+    assert all(c.amount == data.CAN_START == data.CAN_CAPACITY // 4 and c.max_amount == data.CAN_CAPACITY
+               for c in cans)
 
 
 def test_rocks_are_used_up_for_good():
@@ -103,4 +115,19 @@ def test_planner_gives_each_spud_a_job():
     world = World(seed=4, teams=2)
     world.step()
     jobs = sorted(u.bb["job"] for u in world.units if u.kind == "spud" and u.team == 0)
-    assert jobs == ["compost", "lumber", "stone"]
+    assert jobs == ["compost", "lumber", "water"]  # the default order puts water before stone
+
+
+def test_spud_jobs_interleave_in_the_given_order():
+    from lettuce_conquer.sim import bt
+    world = World(seed=4, teams=2, trees={"planner": "planner_rally"})
+    team = world.teams[0]
+    for _ in range(3):
+        world._spawn(team, "spud", 1, 1)
+    ctx = bt.Context(world, team, team, "team", path="t")
+    args = dict(compost=2, lumber=2, stone=1, water=1, order="water,compost,lumber,stone")
+    assert bt.NODES["assign_spud_jobs"].fn(ctx, **args) == bt.SUCCESS
+    jobs = [u.bb["job"] for u in world.units if u.team == 0 and u.kind == "spud"]
+    assert jobs == ["water", "compost", "lumber", "stone", "compost", "lumber"]
+    bad = dict(args, order="water,water")
+    assert bt.NODES["assign_spud_jobs"].fn(ctx, **bad) == bt.FAILURE

@@ -1,0 +1,166 @@
+{
+ "name": "Lancer Stream",
+ "description": "One Carrot Bed; every fighter, starting ones included, charges the nearest enemy Greenhouse the moment it can.",
+ "trees": {
+  "planner": {
+   "name": "Lancer Stream",
+   "scope": "team",
+   "description": "One Carrot Bed; every fighter, starting ones included, charges the nearest enemy Greenhouse the moment it can.",
+   "root": {
+    "type": "sequence",
+    "children": [
+     {
+      "type": "action",
+      "name": "assign_spud_jobs",
+      "args": {
+       "compost": 1,
+       "lumber": 1,
+       "stone": 1,
+       "water": 1,
+       "order": "compost,lumber,water,stone"
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "sequence",
+       "label": "plant a Carrot Bed",
+       "children": [
+        {
+         "type": "condition",
+         "name": "building_count_below",
+         "args": {
+          "kind": "carrot_bed",
+          "count": 1
+         }
+        },
+        {
+         "type": "action",
+         "name": "order_building",
+         "args": {
+          "kind": "carrot_bed",
+          "near": "home"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "greenhouse"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "carrot_bed"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "cooldown",
+       "ticks": 20,
+       "child": {
+        "type": "selector",
+        "label": "sprout something",
+        "children": [
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "spud",
+             "count": 4
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "spud"
+            }
+           }
+          ]
+         },
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "carrot",
+             "count": 3
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "carrot"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "action",
+      "name": "choose_rally",
+      "args": {
+       "key": "rally",
+       "mode": "home"
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "selector",
+       "label": "raid or regroup",
+       "children": [
+        {
+         "type": "sequence",
+         "label": "1 or more fighters: raid the nearest enemy Greenhouse",
+         "children": [
+          {
+           "type": "condition",
+           "name": "fighters_at_least",
+           "args": {
+            "count": 1
+           }
+          },
+          {
+           "type": "action",
+           "name": "choose_enemy_greenhouse",
+           "args": {
+            "key": "target"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "spud": "unit_worker",
+  "cabbage": "unit_fighter",
+  "pea": "unit_fighter",
+  "carrot": "unit_fighter"
+ }
+}

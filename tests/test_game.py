@@ -54,15 +54,21 @@ def test_back_inlet_gates_stand_against_the_building_drawing():
         x, y = world.find_site(team, "cabbage_patch", team.spawn)
         world.place_building(team, "cabbage_patch", x, y)
     for b in world.buildings:
-        ax, ay, back = render.inlet_anchor(world, b)
+        assert render.inlet_anchor(world, b) is None  # nothing to draw before a channel is planned
+        assert world.plan_channel(world.teams[b.team], b)
+    sides = set()
+    for b in world.buildings:
+        ax, ay, side = render.inlet_anchor(world, b)
         inlet = world.inlet_tile(b)
-        assert ax == (inlet[0] + 0.5) * TILE
-        if world.flips(world.teams[b.team])[1] > 0:  # top-half bases: the gate is in front, on the shared edge
-            assert not back and ay == (b.y + b.h) * TILE
-        else:  # bottom-half bases: pulled in from the back edge to just behind the low drawing
-            ground = (b.y + b.h) * TILE
-            assert back and b.y * TILE <= ay < ground
-            assert ay == max(b.y * TILE, ground + art.art_top(b.kind, b.state) - render.BACK_GATE_GAP)
+        sides.add(side)
+        ground = (b.y + b.h) * TILE
+        if side == "front":  # on the edge it shares with the building
+            assert ax == (inlet[0] + 0.5) * TILE and ay == ground
+        elif side == "back":  # pulled in from the back edge to just behind the drawing
+            assert ax == (inlet[0] + 0.5) * TILE and b.y * TILE <= ay < ground
+        else:  # on the side edge, at the front end of the inlet's row
+            assert ax == (b.x if side == "left" else b.x + b.w) * TILE and ay == (inlet[1] + 1) * TILE
+    assert sides & {"front", "back"}
     assert art.art_top("cabbage_patch", "grown") > -2 * TILE  # beds really are drawn lower than their footprint
 
 
@@ -125,3 +131,52 @@ def test_army_panels_sit_in_their_corners_and_leave_room_for_the_rest(size):
     area = render.inspector_area(screen, world)
     assert not any(area.colliderect(r) for r in rects.values())
     render.draw_hud(screen, font, world, 8, True)  # draws, paused, at either size
+
+
+def test_attack_and_work_motions_follow_the_sim_and_change_nothing_in_it():
+    from lettuce_conquer import art
+    from lettuce_conquer.game import render
+    from lettuce_conquer.sim.data import ATTACK
+    world = World(seed=3, teams=2)
+    hashes = []
+    seen = {}
+    for _ in range(4000):
+        world.step()
+        for u in world.units:
+            pose = render.unit_pose(world, u, 0.5)
+            if pose is not None:
+                seen.setdefault(u.kind, set()).add((pose.swing != 0, pose.tilt != 0, pose.shift != 0))
+        if world.tick % 1000 == 0:
+            hashes.append(world.state_hash())
+    assert (True, False, False) in seen["spud"]  # the pickaxe swings while Spuds work
+    assert {"cabbage", "pea", "carrot"} <= seen.keys()  # every fighter moved as it fought
+    replay = World(seed=3, teams=2)
+    for tick in range(4000):
+        replay.step()
+        if replay.tick % 1000 == 0:
+            assert replay.state_hash() == hashes[replay.tick // 1000 - 1]
+    cabbage = World(seed=3, teams=2)
+    u = next(u for u in cabbage.units if u.kind == "cabbage")
+    u.shot, u.next_attack = [0, 0, cabbage.tick - 1], cabbage.tick - 1 + ATTACK["cabbage"]["cooldown"]
+    assert render.unit_pose(cabbage, u, 0.75).swing < 0  # just struck: the sword is coming down
+    u.shot = None
+    assert render.unit_pose(cabbage, u, 0.75) is None
+    assert art.has_part("cabbage") and art.has_part("spud") and not art.has_part("pea")
+    body, part, pivot = art.split_parts(art.svg_path("cabbage", "battle"))
+    assert 'id="swing"' not in body and "<line" in part and pivot == (38.0, 200.0)
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (1000, 1000), (2560, 1080)])
+def test_the_game_opens_zoomed_out_to_the_whole_map_between_the_panels(size):
+    import pygame
+    from lettuce_conquer.game import render
+    from lettuce_conquer.sim.data import TILE
+    screen = pygame.Surface(size)
+    world = World(seed=1, teams=4)
+    steps = render.zoom_steps(screen, world)
+    fit = steps[0]
+    assert (fit * TILE).is_integer() and list(steps) == sorted(steps) and steps[-1] == render.ZOOM_STEPS[-1]
+    map_w, map_h = world.width * TILE * fit, world.height * TILE * fit
+    side = render.PANEL_WIDTH + 2 * render.PANEL_MARGIN
+    assert map_w <= size[0] - 2 * side and map_h <= size[1]
+    assert map_w + world.width > size[0] - 2 * side or map_h + world.height > size[1]  # one more pixel per tile won't fit

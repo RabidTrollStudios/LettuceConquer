@@ -1,0 +1,602 @@
+{
+ "name": "Hawk",
+ "description": "Six Spuds, one of each fighter building, four of each fighter that spot enemies from 9 tiles instead of 6; raids with 9, regroups below 4.",
+ "trees": {
+  "planner": {
+   "name": "Hawk",
+   "scope": "team",
+   "description": "Six Spuds, one of each fighter building, four of each fighter that spot enemies from 9 tiles instead of 6; raids with 9, regroups below 4.",
+   "root": {
+    "type": "sequence",
+    "children": [
+     {
+      "type": "action",
+      "name": "assign_spud_jobs",
+      "args": {
+       "compost": 2,
+       "lumber": 1,
+       "stone": 1,
+       "water": 2,
+       "order": "compost,lumber,water,stone"
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "sequence",
+       "label": "plant a Cabbage Patch",
+       "children": [
+        {
+         "type": "condition",
+         "name": "building_count_below",
+         "args": {
+          "kind": "cabbage_patch",
+          "count": 1
+         }
+        },
+        {
+         "type": "action",
+         "name": "order_building",
+         "args": {
+          "kind": "cabbage_patch",
+          "near": "home"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "sequence",
+       "label": "plant a Pea Trellis",
+       "children": [
+        {
+         "type": "condition",
+         "name": "building_count_below",
+         "args": {
+          "kind": "pea_trellis",
+          "count": 1
+         }
+        },
+        {
+         "type": "action",
+         "name": "order_building",
+         "args": {
+          "kind": "pea_trellis",
+          "near": "home"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "sequence",
+       "label": "plant a Carrot Bed",
+       "children": [
+        {
+         "type": "condition",
+         "name": "building_count_below",
+         "args": {
+          "kind": "carrot_bed",
+          "count": 1
+         }
+        },
+        {
+         "type": "action",
+         "name": "order_building",
+         "args": {
+          "kind": "carrot_bed",
+          "near": "home"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "greenhouse"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "cabbage_patch"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "pea_trellis"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "action",
+       "name": "order_channel",
+       "args": {
+        "kind": "carrot_bed"
+       }
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "cooldown",
+       "ticks": 20,
+       "child": {
+        "type": "selector",
+        "label": "sprout something",
+        "children": [
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "spud",
+             "count": 6
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "spud"
+            }
+           }
+          ]
+         },
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "cabbage",
+             "count": 4
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "cabbage"
+            }
+           }
+          ]
+         },
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "pea",
+             "count": 4
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "pea"
+            }
+           }
+          ]
+         },
+         {
+          "type": "sequence",
+          "children": [
+           {
+            "type": "condition",
+            "name": "unit_count_below",
+            "args": {
+             "kind": "carrot",
+             "count": 4
+            }
+           },
+           {
+            "type": "action",
+            "name": "sprout",
+            "args": {
+             "kind": "carrot"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "action",
+      "name": "choose_rally",
+      "args": {
+       "key": "rally",
+       "mode": "home"
+      }
+     },
+     {
+      "type": "succeeder",
+      "child": {
+       "type": "selector",
+       "label": "raid or regroup",
+       "children": [
+        {
+         "type": "sequence",
+         "label": "9 or more fighters: raid the nearest enemy Greenhouse",
+         "children": [
+          {
+           "type": "condition",
+           "name": "fighters_at_least",
+           "args": {
+            "count": 9
+           }
+          },
+          {
+           "type": "action",
+           "name": "choose_enemy_greenhouse",
+           "args": {
+            "key": "target"
+           }
+          }
+         ]
+        },
+        {
+         "type": "sequence",
+         "label": "fewer than 4: call the raid off",
+         "children": [
+          {
+           "type": "inverter",
+           "child": {
+            "type": "condition",
+            "name": "fighters_at_least",
+            "args": {
+             "count": 4
+            }
+           }
+          },
+          {
+           "type": "action",
+           "name": "clear_key",
+           "args": {
+            "key": "target"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "spud": "unit_worker",
+  "cabbage": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 9 tiles; otherwise join the team's raid; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 9
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "join the raid",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "target"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_value",
+        "args": {
+         "team_key": "target",
+         "key": "raid"
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "raid"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  },
+  "pea": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 9 tiles; otherwise join the team's raid; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 9
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "join the raid",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "target"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_value",
+        "args": {
+         "team_key": "target",
+         "key": "raid"
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "raid"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  },
+  "carrot": {
+   "name": "Fight, raid, guard",
+   "scope": "unit",
+   "description": "Fight any enemy unit within 9 tiles; otherwise join the team's raid; otherwise guard the rally point.",
+   "root": {
+    "type": "reactive_selector",
+    "children": [
+     {
+      "type": "sequence",
+      "label": "fight enemies in sight",
+      "children": [
+       {
+        "type": "action",
+        "name": "find_enemy",
+        "args": {
+         "key": "foe",
+         "range": 9
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "foe"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "join the raid",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "target"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_value",
+        "args": {
+         "team_key": "target",
+         "key": "raid"
+        }
+       },
+       {
+        "type": "action",
+        "name": "attack",
+        "args": {
+         "key": "raid"
+        }
+       }
+      ]
+     },
+     {
+      "type": "sequence",
+      "label": "guard the rally point",
+      "children": [
+       {
+        "type": "condition",
+        "name": "team_has_key",
+        "args": {
+         "key": "rally"
+        }
+       },
+       {
+        "type": "action",
+        "name": "copy_team_key",
+        "args": {
+         "team_key": "rally",
+         "key": "goal",
+         "spread": 1
+        }
+       },
+       {
+        "type": "action",
+        "name": "move_to",
+        "args": {
+         "key": "goal"
+        }
+       },
+       {
+        "type": "action",
+        "name": "wait",
+        "args": {
+         "ticks": 5
+        }
+       }
+      ]
+     },
+     {
+      "type": "action",
+      "name": "wait",
+      "args": {
+       "ticks": 10
+      }
+     }
+    ]
+   }
+  }
+ }
+}

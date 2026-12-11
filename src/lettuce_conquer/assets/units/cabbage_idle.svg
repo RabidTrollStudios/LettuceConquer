@@ -46,15 +46,18 @@
     <path d="M-78 180 L-42 180 L-42 204 Q-42 226 -60 236 Q-78 226 -78 204 Z" fill="#3a7bd5" stroke="#2b2118" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
     <path d="M-60 190 Q-50 204 -60 224 Q-70 204 -60 190 Z" fill="#f6efd9" stroke="#2b2118" stroke-width="2" stroke-linejoin="round"/>
     <!-- arms: left hand grips the shield, right hand grips the sword -->
-    <!-- sword in front of the body, behind the gripping hand -->
-    <line x1="70" y1="198" x2="86" y2="110" stroke="#2b2118" stroke-width="10" stroke-linecap="round"/>
-    <line x1="70" y1="198" x2="86" y2="110" stroke="#c9ced6" stroke-width="6" stroke-linecap="round"/>
-    <line x1="69" y1="200" x2="67" y2="216" stroke="#2b2118" stroke-width="8" stroke-linecap="round"/>
-    <line x1="69" y1="200" x2="67" y2="216" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/>
-    <line x1="58" y1="196" x2="82" y2="202" stroke="#2b2118" stroke-width="8" stroke-linecap="round"/>
-    <line x1="58" y1="196" x2="82" y2="202" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/>
-    <line x1="40" y1="200" x2="66" y2="208" stroke="#2b2118" stroke-width="12" stroke-linecap="round"/>
-    <line x1="34.3" y1="198.2" x2="66" y2="208" stroke="#8fcf5f" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="68" cy="208" r="7" fill="#8fcf5f" stroke="#2b2118" stroke-width="2.5"/>
+    <!-- the sword arm swings about the shoulder when he strikes -->
+    <g id="swing" data-pivot="38 200">
+      <!-- sword in front of the body, behind the gripping hand -->
+      <line x1="70" y1="198" x2="86" y2="110" stroke="#2b2118" stroke-width="10" stroke-linecap="round"/>
+      <line x1="70" y1="198" x2="86" y2="110" stroke="#c9ced6" stroke-width="6" stroke-linecap="round"/>
+      <line x1="69" y1="200" x2="67" y2="216" stroke="#2b2118" stroke-width="8" stroke-linecap="round"/>
+      <line x1="69" y1="200" x2="67" y2="216" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/>
+      <line x1="58" y1="196" x2="82" y2="202" stroke="#2b2118" stroke-width="8" stroke-linecap="round"/>
+      <line x1="58" y1="196" x2="82" y2="202" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/>
+      <line x1="40" y1="200" x2="66" y2="208" stroke="#2b2118" stroke-width="12" stroke-linecap="round"/>
+      <line x1="34.3" y1="198.2" x2="66" y2="208" stroke="#8fcf5f" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="68" cy="208" r="7" fill="#8fcf5f" stroke="#2b2118" stroke-width="2.5"/>
+    </g>
   </g>
 </svg>

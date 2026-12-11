@@ -39,7 +39,7 @@ def parse_args(argv):
     parser.add_argument("--one-worker", action="store_true",
                         help="start each army with one Spud only (the real rule) instead of the demo army")
     parser.add_argument("--ticks", type=int, default=0, help="jump to this tick before showing anything")
-    parser.add_argument("--zoom", type=float, default=0.5)
+    parser.add_argument("--zoom", type=float, help="start at this zoom (default: the whole map, fitted between the panels)")
     parser.add_argument("--inspect", type=int, help="select the unit with this id at the start")
     parser.add_argument("--inspect-team", type=int, help="select this team's planner at the start")
     parser.add_argument("--report", type=int, nargs="?", const=1, default=0, metavar="PAGE",
@@ -93,9 +93,17 @@ def main(argv: list[str] | None = None) -> None:
         screen = open_display(fullscreen)
         pygame.display.set_caption("Lettuce Conquer: Leaf No One Behind")
         font, small = pygame.font.Font(None, 26), pygame.font.Font(None, 22)
-        zoom = min(render.ZOOM_STEPS, key=lambda z: abs(z - args.zoom))
+        steps = render.zoom_steps(screen, replay.world)
+        zoom = steps[0] if args.zoom is None else min(steps, key=lambda z: abs(z - args.zoom))
         cam = render.Camera(0, 0, zoom)
         cam.center_on(*replay.world.center(*replay.world.teams[0].spawn), screen)
+
+        def refit(old_steps):
+            """After the screen changes size: stay fully zoomed out if we were, and never go past the new fit."""
+            new = render.zoom_steps(screen, replay.world)
+            if cam.zoom == old_steps[0] or cam.zoom < new[0]:
+                cam.zoom = new[0]
+            return new
         selected = None
         if args.inspect is not None:
             selected = next((u for u in replay.world.units if u.id == args.inspect), None)
@@ -181,6 +189,7 @@ def main(argv: list[str] | None = None) -> None:
                     elif event.key == pygame.K_F11:
                         fullscreen = not fullscreen
                         screen = open_display(fullscreen)
+                        steps = refit(steps)
                     elif event.key == pygame.K_SPACE:
                         paused = not paused
                     elif event.key == pygame.K_g:
@@ -209,6 +218,7 @@ def main(argv: list[str] | None = None) -> None:
                         cam.center_on(selected.x, selected.y, screen)
                 elif event.type == pygame.VIDEORESIZE:
                     screen = pygame.display.get_surface()
+                    steps = refit(steps)
                 elif show_report:
                     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:  # a click on a page tab
                         for i, tab in enumerate(report_cache["tabs"]):
@@ -227,8 +237,8 @@ def main(argv: list[str] | None = None) -> None:
                     cam.y -= (event.pos[1] - dragging[1]) / cam.zoom
                     dragging = event.pos
                 elif event.type == pygame.MOUSEWHEEL:
-                    i = render.ZOOM_STEPS.index(cam.zoom)
-                    new = render.ZOOM_STEPS[min(max(i + event.y, 0), len(render.ZOOM_STEPS) - 1)]
+                    i = min(range(len(steps)), key=lambda n: abs(steps[n] - cam.zoom))
+                    new = steps[min(max(i + event.y, 0), len(steps) - 1)]
                     mx, my = pygame.mouse.get_pos()
                     wx, wy = cam.to_world(mx, my)
                     cam.zoom = new

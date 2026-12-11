@@ -12,7 +12,8 @@
           "compost": 1,
           "lumber": 1,
           "stone": 1,
-          "water": 1
+          "water": 1,
+          "order": "compost,lumber,water,stone"
         }
       },
       {

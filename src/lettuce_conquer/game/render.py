@@ -9,7 +9,7 @@ import pygame
 from lettuce_conquer import art, fieldart
 from lettuce_conquer.terrain import DECAL_FRAME, piece_for
 from lettuce_conquer.sim import bt
-from lettuce_conquer.sim.data import BUILDING_HP, CHANNEL_WORK, TILE, UNIT_HP
+from lettuce_conquer.sim.data import ATTACK, BUILDING_HP, CHANNEL_WORK, TILE, UNIT_HP
 from lettuce_conquer.sim.world import World
 
 INK = (43, 33, 24)
@@ -131,6 +131,7 @@ def draw_world(screen: pygame.Surface, world: World, cam: Camera, alpha: float =
     for thing in world.things:
         if thing.kind == "lake":
             screen.blit(art.terrain_surface("lake", z), (thing.x * ts - ox, thing.y * ts - oy))
+    draw_patches(screen, world, cam)
     draw_channels(screen, world, cam)
 
     standing = []  # (ground y, ground x, id, draw)
@@ -161,10 +162,16 @@ def draw_world(screen: pygame.Surface, world: World, cam: Camera, alpha: float =
         standing.append((gy, gx, b.id, draw_building))
         anchor = inlet_anchor(world, b)
         if anchor is not None:  # a sluice gate once grown, a water-drop sign before that
-            stem = "inlet_sign" if b.state in ("planted", "sprout") else "inlet_gate"
-            ax, ay, back = anchor
-            key = b.y * TILE + 1 if back else ay + 1  # back gates draw behind the building, front ones in front
-            standing.append((key, ax, b.id, lambda s=stem, a=(ax, ay), f=flip: art.blit_inlet(
+            ax, ay, side = anchor
+            if b.state in ("planted", "sprout"):
+                stem, mirror = "inlet_sign", flip
+            elif side in ("left", "right"):
+                stem, mirror = "inlet_gate_side", side == "right"  # seen from the side; drawn for the left edge
+            else:
+                stem, mirror = "inlet_gate", flip
+            # back gates draw behind the building; front and side gates in front of it
+            key = b.y * TILE + 1 if side == "back" else (gy + 1 if side in ("left", "right") else ay + 1)
+            standing.append((key, ax, b.id, lambda s=stem, a=(ax, ay), f=mirror: art.blit_inlet(
                 screen, s, cam.to_screen(*a), z, f)))
     for u in world.units:
         gx, gy = unit_position(u, alpha)
@@ -174,7 +181,8 @@ def draw_world(screen: pygame.Surface, world: World, cam: Camera, alpha: float =
             sx, sy = cam.to_screen(*g)
             if u is selected:
                 pygame.draw.ellipse(screen, (255, 250, 220), (sx - 46 * z, sy - 14 * z, 92 * z, 28 * z), max(2, round(4 * z)))
-            art.blit_unit(screen, u.kind, "battle" if world.in_battle(u) else "idle", c, (sx, sy), z)
+            art.blit_unit(screen, u.kind, "battle" if world.in_battle(u) else "idle", c, (sx, sy), z,
+                          unit_pose(world, u, alpha))
             if u.carry:
                 draw_load(screen, u.carry_kind, sx + 34 * z, sy - 150 * z, z)
             if u.hp < UNIT_HP[u.kind]:
@@ -191,6 +199,67 @@ def draw_world(screen: pygame.Surface, world: World, cam: Camera, alpha: float =
 
 PEA = (126, 190, 70)
 SHOT_TICKS = 3  # a pea takes this long to fly
+
+# Attack and work motions (drawing only). Angles are degrees, counter-clockwise; every unit's art
+# faces right, so a negative angle swings forward and down.
+WIND_UP = 3          # ticks before a strike spent getting ready
+SWORD_BACK, SWORD_DOWN = 30.0, -60.0
+CHOP_TICKS = 10      # one pickaxe swing while a Spud works
+PICK_UP, PICK_DOWN = 35.0, -35.0
+PEA_DIP, PEA_KICK = -14.0, 6.0
+LANCE_BACK, LANCE_OUT, LANCE_LEAN = -12.0, 40.0, -6.0
+
+
+def _ease(k: float) -> float:
+    k = min(1.0, max(0.0, k))
+    return k * k * (3 - 2 * k)
+
+
+def _between(a: float, b: float, k: float) -> float:
+    return a + (b - a) * _ease(k)
+
+
+def unit_pose(world: World, u, alpha: float) -> art.Pose | None:
+    """How `u` moves this frame: Sir Cabbage swings his sword arm, a working Spud swings his
+    pickaxe, a Pea Shooter dips just before it fires and kicks back as it does, a Carrot Lancer draws
+    back and thrusts. Read from the sim's last strike and next-ready tick; changes nothing in the game."""
+    now = world.tick - 1 + alpha
+    if u.kind == "spud":
+        if u.worked < world.tick - 2:
+            return None
+        k = ((now + u.id * 3) % CHOP_TICKS) / CHOP_TICKS
+        if k < 0.7:
+            return art.Pose(swing=_between(0, PICK_UP, k / 0.7))
+        if k < 0.85:
+            return art.Pose(swing=_between(PICK_UP, PICK_DOWN, (k - 0.7) / 0.15))
+        return art.Pose(swing=_between(PICK_DOWN, 0, (k - 0.85) / 0.15))
+    stats = ATTACK.get(u.kind)
+    if stats is None or not u.shot:
+        return None
+    since = now - u.shot[2]
+    if since > stats["cooldown"] + WIND_UP:  # not fighting any more
+        return None
+    # 0..1 over the wind-up before the next strike, and back down if no strike comes
+    ready = 1 - abs(u.next_attack - now) / WIND_UP
+    if u.kind == "cabbage":
+        if since < 1.5:
+            return art.Pose(swing=_between(SWORD_BACK, SWORD_DOWN, since / 1.5))
+        if since < 5:
+            return art.Pose(swing=_between(SWORD_DOWN, 0, (since - 1.5) / 3.5))
+        return art.Pose(swing=_between(0, SWORD_BACK, ready)) if ready > 0 else None
+    if u.kind == "pea":
+        if since < 3:
+            return art.Pose(tilt=_between(PEA_KICK, 0, since / 3))
+        return art.Pose(tilt=_between(0, PEA_DIP, ready)) if ready > 0 else None
+    if u.kind == "carrot":
+        if since < 1:
+            k = since
+            return art.Pose(shift=_between(LANCE_BACK, LANCE_OUT, k), tilt=_between(0, LANCE_LEAN, k))
+        if since < 5:
+            k = (since - 1) / 4
+            return art.Pose(shift=_between(LANCE_OUT, 0, k), tilt=_between(LANCE_LEAN, 0, k))
+        return art.Pose(shift=_between(0, LANCE_BACK, ready)) if ready > 0 else None
+    return None
 
 
 def draw_shots(screen, world: World, cam: Camera, alpha: float) -> None:
@@ -226,17 +295,24 @@ BACK_GATE_GAP = 6  # art units between a back-side gate and the top of the build
 
 
 def inlet_anchor(world: World, b):
-    """Where to draw a building's inlet gate or sign: (world x, world y, at the back?), or None. A front
-    inlet stands on the edge its tile shares with the building. A back inlet (bases in the bottom half,
-    facing the middle) is pulled forward to stand just behind the drawing, since beds are drawn low."""
+    """Where to draw a building's inlet gate or sign: (world x, world y, side), or None before its channel is
+    planned. A front inlet stands on the edge its tile shares with the building; a side inlet at the front
+    end of that edge's tile. A back inlet is pulled forward to stand just behind the drawing, which rises
+    above the base (beds are drawn low, the Greenhouse tall)."""
     inlet = world.inlet_tile(b)
     if inlet is None:
         return None
+    side = world.inlet_side(b, inlet)
     ax = (inlet[0] + 0.5) * TILE
-    if inlet[1] >= b.y + b.h:
-        return ax, inlet[1] * TILE, False
+    if side == "front":
+        return ax, inlet[1] * TILE, side
+    if side in ("left", "right"):
+        return (b.x if side == "left" else b.x + b.w) * TILE, (inlet[1] + 1) * TILE, side
     ground = (b.y + b.h) * TILE
-    return ax, max(b.y * TILE, ground + art.art_top(b.kind, b.state) - BACK_GATE_GAP), True
+    dx = round(ax - (b.x + b.w / 2) * TILE)
+    if world.flips(world.teams[b.team])[0] < 0:
+        dx = -dx  # the art is mirrored for this army: measure the matching column of the unmirrored drawing
+    return ax, max(b.y * TILE, ground + art.art_top(b.kind, b.state, dx) - BACK_GATE_GAP), side
 
 
 def draw_inlet_runs(screen, world: World, cam: Camera, wet: set) -> None:
@@ -248,7 +324,7 @@ def draw_inlet_runs(screen, world: World, cam: Camera, wet: set) -> None:
         anchor = inlet_anchor(world, b)
         inlet = world.inlet_tile(b)
         ch = world.channels.get(inlet) if inlet is not None else None
-        if anchor is None or not anchor[2] or ch is None or not ch.dug:
+        if anchor is None or anchor[2] != "back" or ch is None or not ch.dug:
             continue
         piece = art.channel_surface("straight", "wet" if inlet in wet else "dry", 1, z)
         for row in range(b.y, b.y + b.h):
@@ -269,6 +345,30 @@ def draw_inlet_runs(screen, world: World, cam: Camera, wet: set) -> None:
             screen.blit(piece, (round(sx), round(sy)))
 
 
+PATCH_FILL, PATCH_RIM, PATCH_SPECK = (168, 128, 86), (124, 90, 58), (146, 108, 72)
+
+
+def draw_patches(screen, world: World, cam: Camera) -> None:
+    """A packed-earth pad under every building and Watering Can, the size of its base, with a crisp darker
+    rim: channels end against its edge instead of meeting a drawing that doesn't reach the base's edge."""
+    z = cam.zoom
+    sw, sh = screen.get_size()
+    pads = list(world.buildings) + [t for t in world.things if t.kind == "watering_can"]
+    for o in pads:
+        x, y = cam.to_screen(o.x * TILE, o.y * TILE)
+        rect = pygame.Rect(round(x), round(y), round(o.w * TILE * z), round(o.h * TILE * z))
+        if rect.right < 0 or rect.bottom < 0 or rect.left > sw or rect.top > sh:
+            continue
+        radius = max(2, round(10 * z))
+        pygame.draw.rect(screen, PATCH_FILL, rect, border_radius=radius)
+        seed = o.id * 7919
+        for i in range(o.w * o.h * 5):  # a few trodden specks, fixed per building
+            px = rect.x + (seed * (i + 3) * 37 % 997) * rect.width // 997
+            py = rect.y + (seed * (i + 5) * 53 % 991) * rect.height // 991
+            pygame.draw.circle(screen, PATCH_SPECK, (px, py), max(1, round(5 * z)))
+        pygame.draw.rect(screen, PATCH_RIM, rect, max(2, round(5 * z)), border_radius=radius)
+
+
 CHANNEL_SIDES = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
 STAKE = (122, 82, 40)
 
@@ -277,10 +377,11 @@ def channel_ends(world: World) -> dict:
     """Extra sides that dug channel tiles connect to: a building's inlet opens toward the building, and a
     Watering Can's outlet toward the can."""
     ends = {}
+    toward = {"front": "N", "back": "S", "left": "E", "right": "W"}   # from the inlet tile into the building
     for b in world.buildings:
         inlet = world.inlet_tile(b)
         if inlet is not None:
-            ends.setdefault(inlet, set()).add("N" if inlet[1] >= b.y + b.h else "S")
+            ends.setdefault(inlet, set()).add(toward[world.inlet_side(b, inlet)])
     for c in world.things:
         if c.kind == "watering_can":
             out = world.outlet_tile(c)
@@ -389,6 +490,21 @@ def panel_layout(screen, world: World) -> tuple[dict, int]:
         y = PANEL_MARGIN if sy > 0 else sh - h - PANEL_MARGIN
         rects[tid] = pygame.Rect(x, y, PANEL_WIDTH, h)
     return rects, row
+
+
+def fit_zoom(screen, world: World) -> float:
+    """The zoom that shows the whole map between the left and right army panels and top to bottom,
+    with each tile a whole number of pixels: the furthest out the camera goes."""
+    sw, sh = screen.get_size()
+    room = sw - 2 * (PANEL_WIDTH + 2 * PANEL_MARGIN)
+    tile = max(1, min(room // world.width, sh // world.height, TILE))
+    return tile / TILE
+
+
+def zoom_steps(screen, world: World) -> tuple[float, ...]:
+    """The mouse wheel's zoom levels on this screen: the whole-map fit, then every closer step."""
+    fit = fit_zoom(screen, world)
+    return (fit,) + tuple(z for z in ZOOM_STEPS if z > fit + 1e-9)
 
 
 def panel_rects(screen, world: World) -> dict:
